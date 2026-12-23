@@ -147,6 +147,7 @@ export class VoiceGatewayServer {
     } catch {
       return;
     }
+    if (payload === null || typeof payload !== "object") return;
     switch (payload.op) {
       case VoiceOpcodes.Identify: {
         // Bind this participant to its guild (server_id) so RTP can be relayed within it.

@@ -73,7 +73,7 @@ export class GatewayServer {
   /** Disconnected-but-resumable sessions, keyed by Discord session id. */
   private readonly resumable = new Map<string, ResumableState>();
   /** Bots whose handshakes are held by a test, with the ones waiting to go through. */
-  private readonly held = new Map<string, Array<{ session: GatewaySession; proceed: () => void }>>();
+  private readonly held = new Map<string, Array<() => void>>();
   private readonly unsubscribe: () => void;
 
   constructor(
@@ -83,7 +83,7 @@ export class GatewayServer {
   ) {
     this.wss = new WebSocketServer({ noServer: true });
     const unsubscribeBus = bus.subscribe((event) => this.fanOut(event));
-    const unsubscribeReset = store.onReset(() => this.dropHeld());
+    const unsubscribeReset = store.onReset(() => this.dropAll());
     this.unsubscribe = () => {
       unsubscribeBus();
       unsubscribeReset();
@@ -239,6 +239,7 @@ export class GatewayServer {
       } else {
         payload = JSON.parse(raw.toString());
       }
+      if (payload === null || typeof payload !== "object") throw new TypeError("Payload is not an object");
     } catch {
       this.closeSession(session, GatewayCloseCodes.DecodeError, "Failed to decode payload");
       return;
@@ -604,7 +605,7 @@ export class GatewayServer {
     if (control.hold === false) {
       const waiting = this.held.get(botUserSnowflake) ?? [];
       this.held.delete(botUserSnowflake);
-      for (const { proceed } of waiting) proceed();
+      for (const proceed of waiting) proceed();
     }
     return {
       connected: [...this.sessions].filter(isBot).length,
@@ -612,11 +613,18 @@ export class GatewayServer {
     };
   }
 
-  /** Lift every hold on a store reset. Reseeding gives bots new ids, so the clients waiting must connect afresh. */
-  private dropHeld(): void {
-    const waiting = [...this.held.values()].flat();
+  /** Forget every connection on a store reset. Reseeding gives bots and guilds new ids, so clients must connect afresh. */
+  private dropAll(): void {
     this.held.clear();
-    for (const { session } of waiting) this.closeSession(session, GatewayCloseCodes.UnknownError, "Emulator reset");
+    for (const session of [...this.sessions]) {
+      this.closeSession(session, GatewayCloseCodes.UnknownError, "Emulator reset");
+    }
+    this.clearResumable();
+  }
+
+  private clearResumable(): void {
+    for (const state of this.resumable.values()) clearTimeout(state.timer);
+    this.resumable.clear();
   }
 
   /** Run a handshake now, or once a test releases the bot it belongs to. */
@@ -625,10 +633,9 @@ export class GatewayServer {
     const bot = getDiscordStore(this.store).tokens.findOneBy("token", token.trim())?.user_snowflake;
     const waiting = bot ? this.held.get(bot) : undefined;
     if (!waiting) return proceed();
-    const entry = { session, proceed };
-    waiting.push(entry);
+    waiting.push(proceed);
     session.ws.once("close", () => {
-      const index = waiting.indexOf(entry);
+      const index = waiting.indexOf(proceed);
       if (index >= 0) waiting.splice(index, 1);
     });
   }
@@ -890,8 +897,7 @@ export class GatewayServer {
       }
     }
     this.sessions.clear();
-    for (const state of this.resumable.values()) clearTimeout(state.timer);
-    this.resumable.clear();
+    this.clearResumable();
     await this.voice.close();
     return new Promise((resolve) => this.wss.close(() => resolve()));
   }

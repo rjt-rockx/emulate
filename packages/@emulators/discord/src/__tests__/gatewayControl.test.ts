@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import WebSocket from "ws";
 import { Client, Events, GatewayIntentBits, type Message } from "discord.js";
 import { startDiscordTestEmulator, api, botHeaders, json, seededIds, type RunningDiscordEmulator } from "./helpers.js";
+import { discordPlugin } from "../index.js";
 import type { GatewayControl } from "../gateway/server.js";
 
 describe("POST /__emulate/gateway with a discord.js client", () => {
@@ -90,6 +91,16 @@ describe("POST /__emulate/gateway with a discord.js client", () => {
     emu.store.reset();
     expect(await closed).toBe(4000);
   });
+
+  it("reconnects a connected bot to the new guild when the store is reset", async () => {
+    await start();
+    const before = client.guilds.cache.firstKey();
+    emu.store.reset();
+    discordPlugin.seed?.(emu.store, emu.baseUrl);
+    const { guild } = seededIds(emu.store);
+    expect(guild).not.toBe(before);
+    await expect.poll(() => client.guilds.cache.get(guild)?.available, { timeout: 10_000 }).toBe(true);
+  }, 15_000);
 
   it("needs a bot token", async () => {
     await start();

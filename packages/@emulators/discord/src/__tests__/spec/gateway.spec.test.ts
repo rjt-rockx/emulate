@@ -522,13 +522,13 @@ describe("gateway spec: close codes and when each is sent (opcodes 4000-4014)", 
     expect(await closed).toBe(4001);
   });
 
-  it("4002 DecodeError: an undecodable payload", async () => {
+  it.each(["this is not json {{{", "null"])("4002 DecodeError: an undecodable payload (%s)", async (payload) => {
     emu = await startDiscordTestEmulator();
     const conn = await connect(`${emu.gatewayUrl}?v=10&encoding=json`);
     sockets.push(conn.ws);
     await conn.next(); // Hello
     const closed = new Promise<number>((resolve) => conn.ws.once("close", (code) => resolve(code)));
-    conn.ws.send("this is not json {{{");
+    conn.ws.send(payload);
     expect(await closed).toBe(4002);
   });
 
