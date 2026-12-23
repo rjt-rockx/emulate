@@ -190,6 +190,53 @@ describe("message lifecycle through interactions, webhooks and uploads", () => {
     }
   });
 
+  it("pages forward from the cursor with after", async () => {
+    const [first, ...rest] = Array.from({ length: 5 }, () => botMessage().snowflake);
+    const page = async (after: string) =>
+      (await json<Message[]>(await send("GET", `/channels/${ids.general}/messages?limit=2&after=${after}`))).map(
+        (m) => m.id,
+      );
+    expect(await page(first)).toEqual([rest[1], rest[0]]);
+    expect(await page(rest[1])).toEqual([rest[3], rest[2]]);
+  });
+
+  it("clears a message's content, which turning it into a Components V2 message requires", async () => {
+    const path = `/channels/${ids.general}/messages/${botMessage().snowflake}`;
+    const layout = { flags: 1 << 15, components: [{ type: 10, content: "hi" }] };
+    expect((await send("PATCH", path, layout)).status).toBe(400);
+    expect(await json(await send("PATCH", path, { ...layout, content: null }))).toMatchObject({
+      content: "",
+      flags: 1 << 15,
+    });
+  });
+
+  it.each([null, ""])("refuses an edit that leaves a message empty (content: %j)", async (content) => {
+    const { snowflake } = botMessage();
+    const path = `/channels/${ids.general}/messages/${snowflake}`;
+    const res = await send("PATCH", path, { content });
+    expect(res.status).toBe(400);
+    expect(await json(res)).toMatchObject({ code: 50006 });
+    expect(ds.messages.findOneBy("snowflake", snowflake)?.content).toBe("old");
+    expect((await send("PATCH", path, { content, embeds: [{ title: "kept" }] })).status).toBe(200);
+  });
+
+  it("treats components that are not a list as none when editing", async () => {
+    const path = `/channels/${ids.general}/messages/${botMessage().snowflake}`;
+    const res = await send("PATCH", path, { components: {} });
+    expect(res.status).toBe(200);
+    expect(await json(res)).toMatchObject({ content: "old", components: [] });
+  });
+
+  it("refuses an invalid poll when a channel edit fills in a deferred reply", async () => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 5 });
+    const original = await json<Message>(await send("GET", `/webhooks/${ids.app}/${t.token}/messages/@original`));
+    const path = `/channels/${ids.general}/messages/${original.id}`;
+    const answers = Array.from({ length: 11 }, () => ({ poll_media: { text: "a" } }));
+    expect((await send("PATCH", path, { poll: { question: { text: "q" }, answers } })).status).toBe(400);
+    expect((await send("PATCH", path, { poll: { question: { text: "q" }, answers: {} } })).status).toBe(400);
+  });
+
   it("updates or clears the description of a kept attachment", async () => {
     const channel = `/channels/${ids.general}/messages`;
     const sent = await json<Message>(

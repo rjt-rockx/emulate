@@ -11,7 +11,6 @@ import {
   toAPIMember,
   redactMessageContent,
   isEphemeral,
-  attachmentsAfterEdit,
   parseMessageBody,
   requirePermission,
   recordAudit,
@@ -19,14 +18,15 @@ import {
   auditReason,
   MessageFlags,
   CREATE_MESSAGE_SETTABLE_FLAGS,
-  flagsAfterEdit,
   snowflakeTimestamp,
 } from "../helpers.js";
 import { createMessage } from "../factories.js";
 import {
   applyAllowedMentions,
   normalizePoll,
+  messageEdit,
   parseMentions,
+  validateComponentsV2Edit,
   validateAllowedMentions,
   validatePollRequest,
   type AllowedMentions,
@@ -125,6 +125,12 @@ function validateEmbeds(c: Parameters<typeof invalidFormBody>[0], embeds: unknow
     return invalidFormBody(c, { embeds: "Must be 6000 or fewer in length in total." });
   }
   return null;
+}
+
+/** True when a message has nothing to show. */
+function isEmptyMessage(m: DiscordMessage): boolean {
+  const parts = [m.embeds, m.components, m.attachments, m.sticker_snowflakes, m.message_snapshots];
+  return !m.content && !m.poll && parts.every((part) => !Array.isArray(part) || part.length === 0);
 }
 
 /**
@@ -431,7 +437,8 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
       .filter((mm) => !isEphemeral(mm.flags))
       .sort((a, b) => (BigInt(a.snowflake) < BigInt(b.snowflake) ? 1 : -1));
     if (before) messages = messages.filter((mm) => BigInt(mm.snowflake) < BigInt(before));
-    if (after) messages = messages.filter((mm) => BigInt(mm.snowflake) > BigInt(after));
+    // The page right after the cursor, not the newest one, so clients can walk forward without gaps.
+    if (after) messages = messages.filter((mm) => BigInt(mm.snowflake) > BigInt(after)).slice(-limit);
     if (around) {
       const aroundId = BigInt(around);
       // Take half limit before, half after, then sort ascending and cap to limit.
@@ -669,9 +676,10 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
     const { ds } = g;
-    const message = requireMessage(c, ds, c.req.param("channelId"), c.req.param("messageId"));
+    const channelId = c.req.param("channelId");
+    const { body, attachments: uploaded } = await parseMessageBody(c, baseUrl, channelId);
+    const message = requireMessage(c, ds, channelId, c.req.param("messageId"));
     if (message instanceof Response) return message;
-    const { body, attachments: uploaded } = await parseMessageBody(c, baseUrl, message.channel_snowflake);
 
     const allowed = body.allowed_mentions as AllowedMentions | undefined;
     const amError = validateAllowedMentions(c, allowed);
@@ -692,22 +700,18 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
       if (compError) return compError;
     }
 
-    const patch: Record<string, unknown> = { edited_timestamp: new Date().toISOString() };
-    if (typeof body.content === "string") {
-      patch.content = body.content;
-      // On a content edit the mentions/mention_roles/mention_everyone are rebuilt from scratch,
-      // honoring the edit request's allowed_mentions (default allowances when absent).
-      const mentions = applyAllowedMentions(parseMentions(body.content), allowed);
-      patch.mention_snowflakes = mentions.users;
-      patch.mention_role_snowflakes = mentions.roles;
-      patch.mention_everyone = mentions.everyone;
+    const pollError = body.poll ? validatePollRequest(c, body.poll) : null;
+    if (pollError) return pollError;
+
+    const patch = messageEdit(message, body, uploaded);
+    if (patch.components)
+      patch.components = Array.isArray(patch.components) ? sanitizeComponentIds(patch.components) : [];
+    const v2Error = validateComponentsV2Edit(c, message, patch);
+    if (v2Error) return v2Error;
+    // An edit may not strip a message of everything it shows, just as an empty one cannot be sent.
+    if (!isEmptyMessage(message) && isEmptyMessage({ ...message, ...patch })) {
+      return discordError(c, 400, "Cannot send an empty message", 50006);
     }
-    if (body.embeds !== undefined) patch.embeds = body.embeds;
-    if (body.components !== undefined)
-      patch.components = sanitizeComponentIds(Array.isArray(body.components) ? (body.components as unknown[]) : []);
-    if (body.flags !== undefined) patch.flags = flagsAfterEdit(message.flags, body.flags);
-    const attachments = attachmentsAfterEdit(message.attachments, body, uploaded);
-    if (attachments) patch.attachments = attachments;
     ds.messages.update(message.id, patch);
     const updated = ds.messages.findOneBy("snowflake", message.snowflake)!;
     const payload = toAPIMessage(updated, ds);
