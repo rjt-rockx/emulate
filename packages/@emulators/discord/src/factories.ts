@@ -324,6 +324,7 @@ export function deleteChannelContents(ds: DiscordStore, channel: DiscordChannel)
 }
 
 export interface CreateMessageInput {
+  snowflake?: string;
   channelSnowflake: string;
   guildSnowflake?: string | null;
   authorSnowflake: string;
@@ -350,7 +351,7 @@ export interface CreateMessageInput {
 
 export function createMessage(ds: DiscordStore, input: CreateMessageInput): DiscordMessage {
   const message = ds.messages.insert({
-    snowflake: snowflake(),
+    snowflake: input.snowflake ?? snowflake(),
     channel_snowflake: input.channelSnowflake,
     guild_snowflake: input.guildSnowflake ?? null,
     author_snowflake: input.authorSnowflake,

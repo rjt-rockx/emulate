@@ -83,6 +83,36 @@ describe("message lifecycle through interactions, webhooks and uploads", () => {
     });
   });
 
+  it.each([
+    ["POST", ""],
+    ["PATCH", "/messages/@original"],
+  ])("turns a deferred reply into a Components V2 message (%s)", async (method, path) => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 5, data: { flags: 64 } });
+    const body = { flags: 1 << 15, components: [{ type: 10, content: "hi" }] };
+    const res = await send(method, `/webhooks/${ids.app}/${t.token}${path}`, body);
+    expect((await json<Message>(res)).flags).toBe((1 << 15) | 64);
+  });
+
+  it("keeps a reply in Components V2 once it is set", async () => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    const original = `/webhooks/${ids.app}/${t.token}/messages/@original`;
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 4, data: { content: "loading" } });
+    const v2 = { flags: 1 << 15, components: [{ type: 10, content: "hi" }] };
+    expect((await send("PATCH", original, v2)).status).toBe(400);
+    const upgraded = await json<Message>(await send("PATCH", original, { ...v2, content: null }));
+    expect(upgraded).toMatchObject({ content: "", flags: 1 << 15 });
+    expect((await json<Message>(await send("PATCH", original, { flags: 4 }))).flags).toBe((1 << 15) | 4);
+    expect((await send("PATCH", original, { content: "text" })).status).toBe(400);
+  });
+
+  it("refuses content in a Components V2 followup to a deferred reply", async () => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 5 });
+    const res = await send("POST", `/webhooks/${ids.app}/${t.token}`, { flags: 1 << 15, content: "text" });
+    expect(res.status).toBe(400);
+  });
+
   it("refuses an invalid poll on a reply and on a deferred reply", async () => {
     const poll = { question: { text: "Lunch?" }, answers: "invalid" };
     const t = await trigger({ type: 2, commandName: "ping" });

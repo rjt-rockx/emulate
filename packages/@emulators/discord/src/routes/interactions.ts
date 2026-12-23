@@ -9,6 +9,7 @@ import {
   unknownWebhook,
   discordError,
   invalidFormBody,
+  flagsAfterEdit,
   isEphemeral,
   MessageFlags,
   parseMessageBody,
@@ -16,7 +17,7 @@ import {
   redactMessageContent,
 } from "../helpers.js";
 import type { DiscordMessage } from "../entities.js";
-import { mentionColumns, normalizePoll, validatePollRequest } from "../messageBody.js";
+import { mentionColumns, normalizePoll, validateComponentsV2Edit, validatePollRequest } from "../messageBody.js";
 import { ComponentType } from "../constants.js";
 import { Intents } from "../gateway/intents.js";
 import { buildInteraction, type TriggerInput } from "../interactions/trigger.js";
@@ -192,9 +193,11 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
     // Editing a deferred response is what ends its "thinking" state.
     const patch: Record<string, unknown> = {
       edited_timestamp: new Date().toISOString(),
-      flags: message.flags & ~MessageFlags.Loading,
+      flags: flagsAfterEdit(message.flags, body.flags) & ~MessageFlags.Loading,
     };
-    if (typeof body.content === "string") Object.assign(patch, { content: body.content }, mentionColumns(body));
+    // A null content clears it, which turning a reply into a Components V2 message requires.
+    if (typeof body.content === "string" || body.content === null)
+      Object.assign(patch, { content: body.content ?? "" }, mentionColumns(body));
     if (body.embeds !== undefined) patch.embeds = body.embeds;
     if (body.components !== undefined) patch.components = body.components;
     const attachments = attachmentsAfterEdit(message.attachments, body, uploaded);
@@ -205,6 +208,8 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
       if (pollError) return pollError;
       patch.poll = normalizePoll(body.poll);
     }
+    const v2Error = validateComponentsV2Edit(c, message, patch);
+    if (v2Error) return v2Error;
     ds.messages.update(message.id, patch);
     const updated = ds.messages.findOneBy("snowflake", message.snowflake)!;
     const payload = toAPIMessage(updated, ds);

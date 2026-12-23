@@ -321,6 +321,7 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
         totalMessageSent: 1,
       });
       const message = createMessage(ds, {
+        snowflake: thread.snowflake,
         channelSnowflake: thread.snowflake,
         guildSnowflake: thread.guild_snowflake,
         authorSnowflake: auth.user!.snowflake,

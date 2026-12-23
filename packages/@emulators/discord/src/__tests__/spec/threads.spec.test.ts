@@ -247,12 +247,17 @@ describe("threads.mdx — Start Thread in Forum or Media Channel", () => {
       body: JSON.stringify({ name: "post", message: { content: "first post" } }),
     });
     expect(res.status).toBe(201);
-    const thread = await json<{ id: string; type: number; message: { content: string; channel_id: string } }>(res);
+    const thread = await json<{
+      id: string;
+      type: number;
+      message: { id: string; content: string; channel_id: string };
+    }>(res);
     expect(thread.type).toBe(11);
     expect(thread.message).toBeDefined();
     expect(thread.message.content).toBe("first post");
     // The created message has the same id as the thread (shares the channel id).
     expect(thread.message.channel_id).toBe(thread.id);
+    expect(thread.message.id).toBe(thread.id);
   });
 
   it("on a GUILD_MEDIA (16) parent creates a thread with a nested message object", async () => {

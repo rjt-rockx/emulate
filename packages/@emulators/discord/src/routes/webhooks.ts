@@ -15,12 +15,19 @@ import {
   redactMessageContent,
   recordAudit,
   AuditLogEvent,
+  flagsAfterEdit,
   isEphemeral,
   parseMessageBody,
   MessageFlags,
 } from "../helpers.js";
 import { createMessage } from "../factories.js";
-import { mentionColumns, mentionInput, normalizePoll, validatePollRequest } from "../messageBody.js";
+import {
+  mentionColumns,
+  mentionInput,
+  normalizePoll,
+  validateComponentsV2Edit,
+  validatePollRequest,
+} from "../messageBody.js";
 import { Intents } from "../gateway/intents.js";
 import { PermissionFlags } from "../permissions.js";
 import { getOriginalResponse, setOriginalResponse } from "../interactions/dispatch.js";
@@ -235,13 +242,17 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
           // Edit the loading placeholder in place (clear Loading flag, apply new content).
           const patch: Record<string, unknown> = {
             edited_timestamp: new Date().toISOString(),
-            flags: existingOriginal.flags & ~MessageFlags.Loading,
+            flags: flagsAfterEdit(existingOriginal.flags, body.flags) & ~MessageFlags.Loading,
           };
-          if (typeof body.content === "string") Object.assign(patch, { content: body.content }, mentionColumns(body));
+          // A null content clears it, which turning a reply into a Components V2 message requires.
+          if (typeof body.content === "string" || body.content === null)
+            Object.assign(patch, { content: body.content ?? "" }, mentionColumns(body));
           if (body.embeds !== undefined) patch.embeds = body.embeds;
           if (body.components !== undefined) patch.components = body.components;
           if (uploaded.length > 0) patch.attachments = uploaded;
           if (body.poll) patch.poll = normalizePoll(body.poll);
+          const v2Error = validateComponentsV2Edit(c, existingOriginal, patch);
+          if (v2Error) return v2Error;
           ds.messages.update(existingOriginal.id, patch);
           const updated = ds.messages.findOneBy("snowflake", existingOriginalSnowflake)!;
           const payload = toAPIMessage(updated, ds);

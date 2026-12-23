@@ -19,7 +19,7 @@ import {
   auditReason,
   MessageFlags,
   CREATE_MESSAGE_SETTABLE_FLAGS,
-  EDIT_MESSAGE_SETTABLE_FLAGS,
+  flagsAfterEdit,
   snowflakeTimestamp,
 } from "../helpers.js";
 import { createMessage } from "../factories.js";
@@ -705,11 +705,7 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     if (body.embeds !== undefined) patch.embeds = body.embeds;
     if (body.components !== undefined)
       patch.components = sanitizeComponentIds(Array.isArray(body.components) ? (body.components as unknown[]) : []);
-    if (body.flags !== undefined && typeof body.flags === "number") {
-      // Only the edit-settable bits may be changed; all other bits are preserved from the message.
-      const settable = body.flags & EDIT_MESSAGE_SETTABLE_FLAGS;
-      patch.flags = (message.flags & ~EDIT_MESSAGE_SETTABLE_FLAGS) | settable;
-    }
+    if (body.flags !== undefined) patch.flags = flagsAfterEdit(message.flags, body.flags);
     const attachments = attachmentsAfterEdit(message.attachments, body, uploaded);
     if (attachments) patch.attachments = attachments;
     ds.messages.update(message.id, patch);

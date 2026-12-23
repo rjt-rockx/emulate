@@ -475,6 +475,16 @@ export const CREATE_MESSAGE_SETTABLE_FLAGS =
 /** Flags a client may change when editing a message (SUPPRESS_EMBEDS toggling + IS_COMPONENTS_V2). */
 export const EDIT_MESSAGE_SETTABLE_FLAGS = MessageFlags.SuppressEmbeds | MessageFlags.IsComponentsV2;
 
+/**
+ * A message's flags after an edit: only the edit-settable bits follow the request.
+ * IS_COMPONENTS_V2 can be set but never unset.
+ */
+export function flagsAfterEdit(current: number, requested: unknown): number {
+  if (typeof requested !== "number") return current;
+  const kept = current & (~EDIT_MESSAGE_SETTABLE_FLAGS | MessageFlags.IsComponentsV2);
+  return kept | (requested & EDIT_MESSAGE_SETTABLE_FLAGS);
+}
+
 /** True when the message flags carry the EPHEMERAL bit. */
 export function isEphemeral(flags: number | undefined): boolean {
   return ((flags ?? 0) & MessageFlags.Ephemeral) !== 0;

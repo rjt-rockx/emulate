@@ -1,5 +1,5 @@
 import type { DiscordMessage, DiscordPoll } from "./entities.js";
-import { invalidFormBody } from "./helpers.js";
+import { invalidFormBody, MessageFlags } from "./helpers.js";
 
 /** The parts of a message body that every way of sending one (REST, webhook, interaction) handles alike. */
 
@@ -118,6 +118,22 @@ export function normalizePoll(raw: unknown): DiscordPoll | null {
   // Discord assigns each answer a 1-indexed answer_id; the create request omits it.
   const answers = (poll.answers ?? []).map((a, i) => ({ ...a, answer_id: a.answer_id ?? i + 1 }));
   return { ...poll, answers, expiry: new Date(Date.now() + durationHours * 3600_000).toISOString() };
+}
+
+/** Refuse an edit that leaves a Components V2 message with content, embeds or a poll (50035). */
+export function validateComponentsV2Edit(
+  c: Parameters<typeof invalidFormBody>[0],
+  message: DiscordMessage,
+  patch: Partial<DiscordMessage>,
+): Response | null {
+  const edited = { ...message, ...patch };
+  if ((edited.flags & MessageFlags.IsComponentsV2) === 0) return null;
+  const offending: Record<string, string> = {};
+  if (edited.content) offending.content = "Cannot be used with IS_COMPONENTS_V2.";
+  if (Array.isArray(edited.embeds) && edited.embeds.length > 0)
+    offending.embeds = "Cannot be used with IS_COMPONENTS_V2.";
+  if (edited.poll) offending.poll = "Cannot be used with IS_COMPONENTS_V2.";
+  return Object.keys(offending).length > 0 ? invalidFormBody(c, offending) : null;
 }
 
 /** Who a body's content mentions, as the message columns that store it. */
