@@ -224,9 +224,7 @@ function readBig(r: Reader, digitsLen: number): number | bigint {
     factor <<= 8n;
   }
   if (sign === 1) value = -value;
-  return value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER)
-    ? Number(value)
-    : value;
+  return value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value;
 }
 
 function readTerm(r: Reader): unknown {

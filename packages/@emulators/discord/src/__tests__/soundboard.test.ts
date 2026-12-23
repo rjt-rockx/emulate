@@ -28,7 +28,9 @@ describe("discord soundboard", () => {
     ).json()) as { sound_id: string; name: string };
     expect(created.name).toBe("airhorn");
 
-    const list = (await (await app.request(api(`/guilds/${gid}/soundboard-sounds`), { headers: botHeaders() })).json()) as { items: Array<{ sound_id: string }> };
+    const list = (await (
+      await app.request(api(`/guilds/${gid}/soundboard-sounds`), { headers: botHeaders() })
+    ).json()) as { items: Array<{ sound_id: string }> };
     expect(list.items.some((s) => s.sound_id === created.sound_id)).toBe(true);
 
     const patched = (await (
@@ -40,7 +42,10 @@ describe("discord soundboard", () => {
     ).json()) as { name: string };
     expect(patched.name).toBe("airhorn2");
 
-    const del = await app.request(api(`/guilds/${gid}/soundboard-sounds/${created.sound_id}`), { method: "DELETE", headers: botHeaders() });
+    const del = await app.request(api(`/guilds/${gid}/soundboard-sounds/${created.sound_id}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(del.status).toBe(204);
     expect(getDiscordStore(store).soundboardSounds.findOneBy("snowflake", created.sound_id)).toBeUndefined();
   });

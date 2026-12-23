@@ -449,9 +449,19 @@ describe("application-commands.mdx — command count limits", () => {
   it("allows exactly 1 global PRIMARY_ENTRY_POINT command and rejects a second", async () => {
     const { app, store } = createDiscordTestApp();
     const aid = appId(store);
-    const first = await createGlobal(app, aid, { name: "launch", description: "Launch the activity", type: 4, handler: 2 });
+    const first = await createGlobal(app, aid, {
+      name: "launch",
+      description: "Launch the activity",
+      type: 4,
+      handler: 2,
+    });
     expect(first.status).toBe(201);
-    const second = await createGlobal(app, aid, { name: "open", description: "Open the activity", type: 4, handler: 2 });
+    const second = await createGlobal(app, aid, {
+      name: "open",
+      description: "Open the activity",
+      type: 4,
+      handler: 2,
+    });
     expect(second.status).toBe(400);
   });
 
@@ -573,7 +583,9 @@ describe("application-commands.mdx — Bulk Overwrite Global Application Command
     expect(res.status).toBe(200);
     const list = await json<Array<{ name: string }>>(res);
     expect(list.map((c) => c.name).sort()).toEqual(["new1", "new2"]);
-    const all = (await (await app.request(api(`/applications/${aid}/commands`), { headers: botHeaders() })).json()) as Array<{
+    const all = (await (
+      await app.request(api(`/applications/${aid}/commands`), { headers: botHeaders() })
+    ).json()) as Array<{
       name: string;
     }>;
     expect(all.some((c) => c.name === "old")).toBe(false);
@@ -611,7 +623,9 @@ describe("application-commands.mdx — Guild commands", () => {
     expect(list.some((c) => c.name === "guildcmd")).toBe(true);
 
     // A global GET must not see the guild command.
-    const globals = (await (await app.request(api(`/applications/${aid}/commands`), { headers: botHeaders() })).json()) as Array<{
+    const globals = (await (
+      await app.request(api(`/applications/${aid}/commands`), { headers: botHeaders() })
+    ).json()) as Array<{
       name: string;
     }>;
     expect(globals.some((c) => c.name === "guildcmd")).toBe(false);
@@ -731,10 +745,9 @@ describe("application-commands.mdx — Application Command Permissions endpoints
     const { app, store } = createDiscordTestApp();
     const aid = appId(store);
     const gid = guildId(store);
-    const res = await app.request(
-      api(`/applications/${aid}/guilds/${gid}/commands/permissions`),
-      { headers: botHeaders() },
-    );
+    const res = await app.request(api(`/applications/${aid}/guilds/${gid}/commands/permissions`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     expect(Array.isArray(await res.json())).toBe(true);
   });
@@ -744,13 +757,12 @@ describe("application-commands.mdx — Application Command Permissions endpoints
     const aid = appId(store);
     const gid = guildId(store);
     // Create a command first so we have a valid command id
-    const cmd = (await (
-      await createGlobal(app, aid, { name: "permcmd", type: 1, description: "d" })
-    ).json()) as { id: string };
-    const res = await app.request(
-      api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`),
-      { headers: botHeaders() },
-    );
+    const cmd = (await (await createGlobal(app, aid, { name: "permcmd", type: 1, description: "d" })).json()) as {
+      id: string;
+    };
+    const res = await app.request(api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(404);
     expect((await json<{ code: number }>(res)).code).toBe(10066);
   });
@@ -759,17 +771,14 @@ describe("application-commands.mdx — Application Command Permissions endpoints
     const { app, store } = createDiscordTestApp();
     const aid = appId(store);
     const gid = guildId(store);
-    const cmd = (await (
-      await createGlobal(app, aid, { name: "gatedcmd", type: 1, description: "d" })
-    ).json()) as { id: string };
-    const res = await app.request(
-      api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`),
-      {
-        method: "PUT",
-        headers: botHeaders(),
-        body: JSON.stringify({ permissions: [] }),
-      },
-    );
+    const cmd = (await (await createGlobal(app, aid, { name: "gatedcmd", type: 1, description: "d" })).json()) as {
+      id: string;
+    };
+    const res = await app.request(api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`), {
+      method: "PUT",
+      headers: botHeaders(),
+      body: JSON.stringify({ permissions: [] }),
+    });
     expect(res.status).toBe(403);
   });
 
@@ -779,18 +788,15 @@ describe("application-commands.mdx — Application Command Permissions endpoints
     const gid = guildId(store);
     const BEARER = "test_bearer_perms_token";
     seedBearerToken(store, BEARER);
-    const cmd = (await (
-      await createGlobal(app, aid, { name: "writeperm", type: 1, description: "d" })
-    ).json()) as { id: string };
+    const cmd = (await (await createGlobal(app, aid, { name: "writeperm", type: 1, description: "d" })).json()) as {
+      id: string;
+    };
     const permission = { id: gid, type: 1, permission: true };
-    const res = await app.request(
-      api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`),
-      {
-        method: "PUT",
-        headers: bearerHeaders(BEARER),
-        body: JSON.stringify({ permissions: [permission] }),
-      },
-    );
+    const res = await app.request(api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`), {
+      method: "PUT",
+      headers: bearerHeaders(BEARER),
+      body: JSON.stringify({ permissions: [permission] }),
+    });
     expect(res.status).toBe(200);
     const body = await json<{ id: string; application_id: string; guild_id: string; permissions: unknown[] }>(res);
     expect(body.id).toBe(cmd.id);
@@ -805,22 +811,18 @@ describe("application-commands.mdx — Application Command Permissions endpoints
     const gid = guildId(store);
     const BEARER = "test_bearer_get_after_put";
     seedBearerToken(store, BEARER);
-    const cmd = (await (
-      await createGlobal(app, aid, { name: "roundtrip", type: 1, description: "d" })
-    ).json()) as { id: string };
+    const cmd = (await (await createGlobal(app, aid, { name: "roundtrip", type: 1, description: "d" })).json()) as {
+      id: string;
+    };
     const permission = { id: gid, type: 2, permission: false };
-    await app.request(
-      api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`),
-      {
-        method: "PUT",
-        headers: bearerHeaders(BEARER),
-        body: JSON.stringify({ permissions: [permission] }),
-      },
-    );
-    const res = await app.request(
-      api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`),
-      { headers: botHeaders() },
-    );
+    await app.request(api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`), {
+      method: "PUT",
+      headers: bearerHeaders(BEARER),
+      body: JSON.stringify({ permissions: [permission] }),
+    });
+    const res = await app.request(api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     const body = await json<{ id: string; permissions: Array<{ type: number; permission: boolean }> }>(res);
     expect(body.id).toBe(cmd.id);
@@ -834,21 +836,17 @@ describe("application-commands.mdx — Application Command Permissions endpoints
     const gid = guildId(store);
     const BEARER = "test_bearer_guild_list";
     seedBearerToken(store, BEARER);
-    const cmd = (await (
-      await createGlobal(app, aid, { name: "listperm", type: 1, description: "d" })
-    ).json()) as { id: string };
-    await app.request(
-      api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`),
-      {
-        method: "PUT",
-        headers: bearerHeaders(BEARER),
-        body: JSON.stringify({ permissions: [{ id: gid, type: 1, permission: true }] }),
-      },
-    );
-    const res = await app.request(
-      api(`/applications/${aid}/guilds/${gid}/commands/permissions`),
-      { headers: botHeaders() },
-    );
+    const cmd = (await (await createGlobal(app, aid, { name: "listperm", type: 1, description: "d" })).json()) as {
+      id: string;
+    };
+    await app.request(api(`/applications/${aid}/guilds/${gid}/commands/${cmd.id}/permissions`), {
+      method: "PUT",
+      headers: bearerHeaders(BEARER),
+      body: JSON.stringify({ permissions: [{ id: gid, type: 1, permission: true }] }),
+    });
+    const res = await app.request(api(`/applications/${aid}/guilds/${gid}/commands/permissions`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     const list = await json<Array<{ id: string }>>(res);
     expect(list.some((entry) => entry.id === cmd.id)).toBe(true);
@@ -858,10 +856,11 @@ describe("application-commands.mdx — Application Command Permissions endpoints
     const { app, store } = createDiscordTestApp();
     const aid = appId(store);
     const gid = guildId(store);
-    const res = await app.request(
-      api(`/applications/${aid}/guilds/${gid}/commands/permissions`),
-      { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify([]) },
-    );
+    const res = await app.request(api(`/applications/${aid}/guilds/${gid}/commands/permissions`), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify([]),
+    });
     expect(res.status).toBe(401);
   });
 });

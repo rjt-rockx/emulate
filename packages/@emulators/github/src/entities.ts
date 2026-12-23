@@ -21,6 +21,14 @@ export interface GitHubUser extends Entity {
   following: number;
 }
 
+/** A user's public SSH signing key, stored separately from SSH authentication keys. */
+export interface GitHubSshSigningKey extends Entity {
+  user_id: number;
+  fingerprint: string;
+  key: string;
+  title: string;
+}
+
 export interface GitHubOrg extends Entity {
   login: string;
   node_id: string;
@@ -297,7 +305,7 @@ export interface GitHubTree extends Entity {
   tree: Array<{
     path: string;
     mode: string;
-    type: "blob" | "tree";
+    type: "blob" | "tree" | "commit";
     sha: string;
     size?: number;
   }>;
@@ -434,6 +442,15 @@ export interface GitHubSecret extends Entity {
   visibility: "all" | "private" | "selected";
 }
 
+export interface GitHubVariable extends Entity {
+  repo_id: number | null;
+  org_id: number | null;
+  name: string;
+  value: string;
+  visibility: "all" | "private" | "selected";
+  selected_repository_ids: number[];
+}
+
 export interface GitHubCheckAnnotation {
   path: string;
   start_line: number;
@@ -477,6 +494,16 @@ export interface GitHubCheckSuite extends Entity {
   app_id: number | null;
 }
 
+/** A SARIF analysis upload, identified by the id the code scanning API hands back to the uploader. */
+export interface GitHubCodeScanningSarif extends Entity {
+  sarif_id: string;
+  repo_id: number;
+  commit_sha: string;
+  ref: string;
+  uploaded_at: string;
+  processing_status: "pending" | "complete" | "failed";
+}
+
 export interface GitHubOAuthApp extends Entity {
   client_id: string;
   client_secret: string;
@@ -507,6 +534,21 @@ export interface GitHubAppInstallation extends Entity {
   permissions: Record<string, string>;
   events: string[];
   suspended_at: string | null;
+}
+
+export interface GitHubInstallationTokenMetadata extends Entity {
+  app_id: number;
+  app_slug: string;
+  app_name: string;
+  installation_id: number;
+  account_id: number;
+  account_login: string;
+  account_type: "User" | "Organization";
+  permissions: Record<string, string>;
+  repository_ids: number[];
+  repository_selection: "all" | "selected";
+  issued_at: string;
+  expires_at: string;
 }
 
 export interface GitHubOAuthGrant extends Entity {

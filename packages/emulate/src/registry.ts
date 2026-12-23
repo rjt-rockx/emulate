@@ -1,9 +1,20 @@
 import type { ServicePlugin, Store, AppKeyResolver, AuthFallback, WebhookDispatcher } from "@emulators/core";
 
+export interface PreparedServiceSeed {
+  config: Record<string, unknown>;
+  generatedSecrets: Array<{
+    kind: string;
+    id: string;
+    label: string;
+    value: string;
+  }>;
+}
+
 export interface LoadedService {
   plugin: ServicePlugin;
   seedFromConfig?(store: Store, baseUrl: string, config: unknown, webhooks?: WebhookDispatcher): void;
   createAppKeyResolver?(store: Store): AppKeyResolver;
+  prepareSeed?(config: Record<string, unknown>): Promise<PreparedServiceSeed>;
 }
 
 export interface ServiceEntry {
@@ -28,6 +39,11 @@ const SERVICE_NAME_LIST = [
   "mongoatlas",
   "clerk",
   "linear",
+  "twilio",
+  "ai",
+  "expo",
+  "webauthn",
+  "shopify",
   "discord",
 ] as const;
 export type ServiceName = (typeof SERVICE_NAME_LIST)[number];
@@ -36,7 +52,8 @@ export const SERVICE_NAMES: readonly ServiceName[] = SERVICE_NAME_LIST;
 export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
   vercel: {
     label: "Vercel REST API emulator",
-    endpoints: "projects, deployments, domains, env vars, users, teams, file uploads, protection bypass, blob storage",
+    endpoints:
+      "projects, deployments, domains, env vars, users, teams, file uploads, protection bypass, blob storage, OAuth device authorization",
     async load() {
       const mod = await import("@emulators/vercel");
       return { plugin: mod.vercelPlugin, seedFromConfig: mod.seedFromConfig };
@@ -71,18 +88,8 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
       return {
         plugin: mod.githubPlugin,
         seedFromConfig: mod.seedFromConfig,
-        createAppKeyResolver(store: Store): AppKeyResolver {
-          return (appId: number) => {
-            try {
-              const gh = mod.getGitHubStore(store);
-              const ghApp = gh.apps.all().find((a) => a.app_id === appId);
-              if (!ghApp) return null;
-              return { privateKey: ghApp.private_key, slug: ghApp.slug, name: ghApp.name };
-            } catch {
-              return null;
-            }
-          };
-        },
+        prepareSeed: mod.prepareSeed,
+        createAppKeyResolver: mod.createAppKeyResolver,
       };
     },
     defaultFallback(cfg) {
@@ -101,7 +108,14 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
             location: "San Francisco",
           },
         ],
-        orgs: [{ login: "my-org", name: "My Organization", description: "A test organization" }],
+        orgs: [
+          {
+            login: "my-org",
+            name: "My Organization",
+            description: "A test organization",
+            members: [{ login: "octocat", role: "admin" }],
+          },
+        ],
         repos: [
           {
             owner: "octocat",
@@ -134,7 +148,7 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
   google: {
     label: "Google OAuth 2.0 / OpenID Connect + Gmail, Calendar, and Drive emulator",
     endpoints:
-      "OAuth authorize, token exchange, userinfo, OIDC discovery, token revocation, Gmail messages/drafts/threads/labels/history/settings, Calendar lists/events/freebusy, Drive files/uploads",
+      "OAuth authorize, token exchange, userinfo, RS256 OIDC discovery and JWKS, token revocation, Gmail messages/drafts/threads/labels/history/settings, Calendar discovery/lists/events/freebusy, Drive files/uploads",
     async load() {
       const mod = await import("@emulators/google");
       return { plugin: mod.googlePlugin, seedFromConfig: mod.seedFromConfig };
@@ -218,7 +232,7 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
   slack: {
     label: "Slack API emulator",
     endpoints:
-      "auth, chat, conversations, users, profiles, presence, files, pins, bookmarks, views, reactions, team, OAuth, incoming webhooks, inspector",
+      "auth, chat, conversations, users, profiles, presence, files, pins, bookmarks, views, search, reactions, team, OAuth, incoming webhooks, inspector",
     async load() {
       const mod = await import("@emulators/slack");
       return { plugin: mod.slackPlugin, seedFromConfig: mod.seedFromConfig };
@@ -288,8 +302,10 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
               "reactions:read",
               "reactions:write",
               "team:read",
+              "usergroups:read",
+              "usergroups:write",
             ],
-            user_scopes: ["users:read", "users.profile:read"],
+            user_scopes: ["users:read", "users.profile:read", "search:read"],
             bot_name: "my-bot",
           },
         ],
@@ -325,8 +341,9 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
   },
 
   microsoft: {
-    label: "Microsoft Entra ID OAuth 2.0 / OpenID Connect emulator",
-    endpoints: "OAuth authorize, token exchange, userinfo, OIDC discovery, Graph /me, logout, token revocation",
+    label: "Microsoft Entra ID OAuth 2.0 / OpenID Connect + Outlook mail, Teams Graph, and Bot Framework emulator",
+    endpoints:
+      "OAuth authorize, token exchange, userinfo, OIDC discovery, Graph /me, /users, Outlook mail folders, messages, drafts, sendMail, delta sync, raw MIME, Teams, channels, chats, messages, subscriptions, Bot Framework v3, incoming webhooks, simulators, inspector",
     async load() {
       const mod = await import("@emulators/microsoft");
       return { plugin: mod.microsoftPlugin, seedFromConfig: mod.seedFromConfig };
@@ -337,6 +354,7 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
     },
     initConfig: {
       microsoft: {
+        allowed_callback_hosts: ["localhost", "127.0.0.1"],
         users: [{ email: "testuser@outlook.com", name: "Test User" }],
         oauth_clients: [
           {
@@ -344,6 +362,13 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
             client_secret: "example-client-secret",
             name: "My Microsoft App",
             redirect_uris: ["http://localhost:3000/api/auth/callback/microsoft-entra-id"],
+          },
+        ],
+        teams: [
+          {
+            display_name: "Engineering",
+            description: "Default engineering team",
+            channels: [{ display_name: "General", description: "General team channel" }],
           },
         ],
       },
@@ -386,7 +411,7 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
   aws: {
     label: "AWS cloud service emulator",
     endpoints:
-      "S3 (buckets, objects), SQS (queues, messages), IAM (users, roles, access keys), STS (assume role, caller identity)",
+      "S3 (buckets, objects), SQS (queues, messages), Cognito (User Pools, OAuth, JWTs, Identity Pools), IAM (users, roles, access keys), STS (assume role, web identity, caller identity), KMS (keys, encrypt, decrypt)",
     async load() {
       const mod = await import("@emulators/aws");
       return { plugin: mod.awsPlugin, seedFromConfig: mod.seedFromConfig };
@@ -408,7 +433,7 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
   },
   resend: {
     label: "Resend email API emulator",
-    endpoints: "emails, domains, contacts, API keys, inbox UI",
+    endpoints: "emails with idempotency, recipient restrictions, send attempts, domains, contacts, API keys, inbox UI",
     async load() {
       const mod = await import("@emulators/resend");
       return { plugin: mod.resendPlugin, seedFromConfig: mod.seedFromConfig };
@@ -507,7 +532,7 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
   linear: {
     label: "Linear GraphQL API emulator",
     endpoints:
-      "GraphQL, OAuth, issues, teams, users, workflow states, comments, labels, projects, cycles, webhooks, agents, inspector",
+      "GraphQL, OAuth, issues, teams, users, workflow states, comments, labels, projects, cycles, webhooks, agent sessions and activities, inspector",
     async load() {
       const mod = await import("@emulators/linear");
       return { plugin: mod.linearPlugin, seedFromConfig: mod.seedFromConfig };
@@ -567,6 +592,187 @@ export const SERVICE_REGISTRY: Record<ServiceName, ServiceEntry> = {
           },
         ],
         strict_scopes: false,
+      },
+    },
+  },
+
+  twilio: {
+    label: "Twilio API emulator",
+    endpoints:
+      "accounts, API keys, phone numbers, available phone number search, Programmable Messaging, Messaging Services, Verify, Voice, webhooks, simulator, inspector",
+    async load() {
+      const mod = await import("@emulators/twilio");
+      return { plugin: mod.twilioPlugin, seedFromConfig: mod.seedFromConfig };
+    },
+    defaultFallback(cfg) {
+      const account = cfg?.account as { sid?: string } | undefined;
+      return {
+        login: account?.sid ?? "AC00000000000000000000000000000000",
+        id: 1,
+        scopes: [],
+      };
+    },
+    initConfig: {
+      twilio: {
+        account: {
+          sid: "AC00000000000000000000000000000000",
+          auth_token: "twilio_test_auth_token",
+          friendly_name: "Local Twilio Account",
+        },
+        api_keys: [
+          {
+            sid: "SK00000000000000000000000000000000",
+            secret: "twilio_test_api_secret",
+            friendly_name: "Local API Key",
+          },
+        ],
+        phone_numbers: [
+          {
+            phone_number: "+15551234567",
+            friendly_name: "Local SMS and Voice Number",
+            sms_url: "http://localhost:3000/api/twilio/sms",
+            voice_url: "http://localhost:3000/api/twilio/voice",
+          },
+        ],
+        messaging_services: [
+          {
+            friendly_name: "Local Messaging Service",
+            phone_numbers: ["+15551234567"],
+          },
+        ],
+        verify_services: [
+          {
+            friendly_name: "Local Verify Service",
+            code: "123456",
+            default_channel: "sms",
+          },
+        ],
+        conversations: {
+          services: [{ friendly_name: "Local Conversations" }],
+        },
+      },
+    },
+  },
+
+  ai: {
+    label: "AI provider emulator for OpenAI, Anthropic, Gemini, and media, video, and decision APIs",
+    endpoints:
+      "OpenAI Responses, Chat Completions, Anthropic Messages, Gemini generateContent, OpenAI and xAI images, OpenAI and ElevenLabs audio, OpenAI, xAI, and Veo video jobs, decision models, models list, stored responses, call record, live rules, reset, inspector",
+    async load() {
+      const mod = await import("@emulators/ai");
+      return { plugin: mod.aiPlugin, seedFromConfig: mod.seedFromConfig };
+    },
+    defaultFallback() {
+      return { login: "ai_test", id: 1, scopes: [] };
+    },
+    initConfig: {
+      ai: {
+        strict: false,
+        timing: { ttftMs: 0, chunkDelayMs: 0 },
+        models: ["gpt-x"],
+        rules: [
+          {
+            id: "greeting",
+            match: { textContains: "hello" },
+            reply: [{ type: "text", text: "Hello from the emulate AI service." }],
+          },
+        ],
+      },
+    },
+  },
+  expo: {
+    label: "Expo Push Service emulator",
+    endpoints:
+      "push send (single, batch, gzip), tickets, receipts, injectable failures, seeded variants, sent-message record, inbox",
+    async load() {
+      const mod = await import("@emulators/expo");
+      return { plugin: mod.expoPlugin, seedFromConfig: mod.seedFromConfig };
+    },
+    defaultFallback() {
+      return { login: "expo_test", id: 1, scopes: [] };
+    },
+    initConfig: {
+      expo: {
+        seed: 1,
+        devices: [{ token: "ExponentPushToken[test-device]", project: "@acme/app", platform: "ios" }],
+        failures: [
+          {
+            id: "gone",
+            match: { token: "ExponentPushToken[gone]" },
+            fail: { at: "receipt", error: "DeviceNotRegistered" },
+          },
+        ],
+      },
+    },
+  },
+
+  webauthn: {
+    label: "WebAuthn passkey emulator",
+    endpoints: "passkey registration, scoped and discoverable authentication, credential management",
+    async load() {
+      const mod = await import("@emulators/webauthn");
+      return { plugin: mod.webauthnPlugin, seedFromConfig: mod.seedFromConfig };
+    },
+    defaultFallback() {
+      return { login: "webauthn_test", id: 1, scopes: [] };
+    },
+    initConfig: {
+      webauthn: {
+        rp_id: "localhost",
+      },
+    },
+  },
+
+  shopify: {
+    label: "Shopify Storefront GraphQL API emulator",
+    endpoints:
+      "Storefront GraphQL (/api/:version/graphql.json), @inContext localization, products, variants, encoded variant matrix, collections, filters, search, predictiveSearch, cart mutations, local checkout UI, menus, pages, blogs, articles, sitemap, metafields, metaobjects, PNG placeholder CDN, inspector",
+    async load() {
+      const mod = await import("@emulators/shopify");
+      return { plugin: mod.shopifyPlugin, seedFromConfig: mod.seedFromConfig };
+    },
+    defaultFallback() {
+      return { login: "shopify_storefront", id: 1, scopes: [] };
+    },
+    initConfig: {
+      shopify: {
+        shop: {
+          name: "My Local Store",
+          currency: "USD",
+        },
+        products: [
+          {
+            title: "Classic Hoodie",
+            handle: "classic-hoodie",
+            vendor: "Acme",
+            product_type: "Apparel",
+            tags: ["hoodie", "apparel"],
+            options: [
+              { name: "Color", values: ["Black", "Gray"] },
+              { name: "Size", values: ["S", "M", "L"] },
+            ],
+            price: "68.00",
+            inventory_quantity: 10,
+          },
+          {
+            title: "Everyday Cap",
+            handle: "everyday-cap",
+            vendor: "Acme",
+            product_type: "Accessories",
+            tags: ["hat", "accessories"],
+            price: "28.00",
+            inventory_quantity: 15,
+          },
+        ],
+        collections: [
+          {
+            title: "All Products",
+            handle: "all",
+            product_handles: ["classic-hoodie", "everyday-cap"],
+          },
+        ],
+        discounts: [{ code: "SAVE10", kind: "PERCENTAGE", value: 10 }],
+        storefront_tokens: [{ token: "shptka_emulate_public", kind: "sf_public" }],
       },
     },
   },

@@ -139,10 +139,13 @@ describe("discord.js guide patterns", () => {
 
     // React with a Unicode emoji (thumbs up)
     const THUMBS = encodeURIComponent("👍");
-    const reactRes = await fetch(api(`/channels/${channelId}/messages/${msg.id}/reactions/${THUMBS}/@me`, emu.baseUrl), {
-      method: "PUT",
-      headers: botHeaders(),
-    });
+    const reactRes = await fetch(
+      api(`/channels/${channelId}/messages/${msg.id}/reactions/${THUMBS}/@me`, emu.baseUrl),
+      {
+        method: "PUT",
+        headers: botHeaders(),
+      },
+    );
     expect(reactRes.status).toBe(204);
 
     // List reactions
@@ -174,10 +177,13 @@ describe("discord.js guide patterns", () => {
     });
 
     // Remove reaction
-    const removeRes = await fetch(api(`/channels/${channelId}/messages/${msg.id}/reactions/${THUMBS}/@me`, emu.baseUrl), {
-      method: "DELETE",
-      headers: botHeaders(),
-    });
+    const removeRes = await fetch(
+      api(`/channels/${channelId}/messages/${msg.id}/reactions/${THUMBS}/@me`, emu.baseUrl),
+      {
+        method: "DELETE",
+        headers: botHeaders(),
+      },
+    );
     expect(removeRes.status).toBe(204);
 
     // Verify it's gone
@@ -336,7 +342,10 @@ describe("discord.js guide patterns", () => {
       }),
     });
     expect(msgRes.status).toBe(200);
-    const msg = await json<{ id: string; components: Array<{ components: Array<{ type: number; options: Array<{ value: string }> }> }> }>(msgRes);
+    const msg = await json<{
+      id: string;
+      components: Array<{ components: Array<{ type: number; options: Array<{ value: string }> }> }>;
+    }>(msgRes);
     expect(msg.components).toHaveLength(1);
     const selectComponent = msg.components[0].components[0];
     expect(selectComponent.type).toBe(3); // STRING_SELECT

@@ -1,15 +1,37 @@
 import type { Context, AppEnv } from "@emulators/core";
 import type { DiscordRouteContext } from "../context.js";
 import { getDiscordStore, type DiscordStore } from "../store.js";
-import { requireBot, notFound, discordError, invalidFormBody, unknownChannel, unknownWebhook, snowflake, toAPIUser, toAPIMessage, redactMessageContent, recordAudit, AuditLogEvent, isEphemeral, parseMessageBody, MessageFlags } from "../helpers.js";
+import {
+  requireBot,
+  notFound,
+  discordError,
+  invalidFormBody,
+  unknownChannel,
+  unknownWebhook,
+  snowflake,
+  toAPIUser,
+  toAPIMessage,
+  redactMessageContent,
+  recordAudit,
+  AuditLogEvent,
+  isEphemeral,
+  parseMessageBody,
+  MessageFlags,
+} from "../helpers.js";
 import { createMessage } from "../factories.js";
 import { Intents } from "../gateway/intents.js";
 import { getOriginalResponse, setOriginalResponse } from "../interactions/dispatch.js";
 import type { APIWebhook } from "discord-api-types/v10";
 import type { DiscordWebhook } from "../entities.js";
 
-function toAPIWebhook(w: DiscordWebhook, ds: DiscordStore, baseUrl: string, opts: { withUser?: boolean } = {}): APIWebhook {
-  const creator = opts.withUser !== false && w.user_snowflake ? ds.users.findOneBy("snowflake", w.user_snowflake) : null;
+function toAPIWebhook(
+  w: DiscordWebhook,
+  ds: DiscordStore,
+  baseUrl: string,
+  opts: { withUser?: boolean } = {},
+): APIWebhook {
+  const creator =
+    opts.withUser !== false && w.user_snowflake ? ds.users.findOneBy("snowflake", w.user_snowflake) : null;
   const out: Record<string, unknown> = {
     id: w.snowflake,
     type: w.type,
@@ -42,7 +64,9 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
 
   // ----- Channel / guild webhook management -----
   app.post("/api/v:version/channels/:channelId/webhooks", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const channel = ds.channels.findOneBy("snowflake", c.req.param("channelId"));
     if (!channel) return unknownChannel(c);
     const body = (await c.req.json().catch(() => ({}))) as { name?: string; avatar?: string | null };
@@ -77,13 +101,19 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/channels/:channelId/webhooks", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
-    const hooks = ds.webhooks.findBy("channel_snowflake", c.req.param("channelId")).map((w) => toAPIWebhook(w, ds, baseUrl));
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
+    const hooks = ds.webhooks
+      .findBy("channel_snowflake", c.req.param("channelId"))
+      .map((w) => toAPIWebhook(w, ds, baseUrl));
     return c.json(hooks);
   });
 
   app.get("/api/v:version/guilds/:guildId/webhooks", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const hooks = ds.webhooks
       .all()
       .filter((w) => w.guild_snowflake === c.req.param("guildId"))
@@ -92,7 +122,9 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/webhooks/:webhookId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const webhook = ds.webhooks.findOneBy("snowflake", c.req.param("webhookId"));
     if (!webhook) return unknownWebhook(c);
     return c.json(toAPIWebhook(webhook, ds, baseUrl));
@@ -111,7 +143,11 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
     const webhook = ds.webhooks.findOneBy("snowflake", c.req.param("webhookId"));
     if (!webhook) return unknownWebhook(c);
     if (requireToken && webhook.token !== c.req.param("token")) return unknownWebhook(c);
-    const body = (await c.req.json().catch(() => ({}))) as { name?: string; avatar?: string | null; channel_id?: string };
+    const body = (await c.req.json().catch(() => ({}))) as {
+      name?: string;
+      avatar?: string | null;
+      channel_id?: string;
+    };
     const patch: Record<string, unknown> = {};
     if (body.name !== undefined) patch.name = body.name;
     if (body.avatar !== undefined) patch.avatar = body.avatar;
@@ -124,7 +160,8 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
   };
 
   app.patch("/api/v:version/webhooks/:webhookId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
     return modify(c, false);
   });
   app.patch("/api/v:version/webhooks/:webhookId/:token", (c) => modify(c, true));
@@ -147,7 +184,9 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
   };
 
   app.delete("/api/v:version/webhooks/:webhookId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth } = g;
     return remove(c, false, auth.user?.snowflake ?? null);
   });
   app.delete("/api/v:version/webhooks/:webhookId/:token", (c) => remove(c, true));
@@ -252,7 +291,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
     const withComponents = c.req.query("with_components") === "true";
     const isAppOwned = webhook.application_snowflake != null;
     const resolvedComponents = (Array.isArray(body.components) ? body.components : []) as unknown[];
-    const effectiveComponents = (isAppOwned || withComponents) ? resolvedComponents : [];
+    const effectiveComponents = isAppOwned || withComponents ? resolvedComponents : [];
 
     // Per docs: "you must provide a value for at least one of content, embeds, components, file, or poll".
     const hasContent = typeof body.content === "string" && body.content.length > 0;
@@ -266,7 +305,8 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
 
     // ?thread_id (or body.thread_id) posts into a thread under the webhook's channel.
     const threadId = c.req.query("thread_id") ?? (typeof body.thread_id === "string" ? body.thread_id : undefined);
-    const targetChannel = threadId && ds.channels.findOneBy("snowflake", threadId) ? threadId : webhook.channel_snowflake;
+    const targetChannel =
+      threadId && ds.channels.findOneBy("snowflake", threadId) ? threadId : webhook.channel_snowflake;
     const message = createMessage(ds, {
       channelSnowflake: targetChannel,
       guildSnowflake: webhook.guild_snowflake,

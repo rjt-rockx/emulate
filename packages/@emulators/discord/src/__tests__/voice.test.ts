@@ -13,9 +13,11 @@ interface Frame {
   d?: unknown;
 }
 
-function connect(url: string): Promise<{ ws: WebSocket; frames: Frame[]; waitFor: (t: string, timeout?: number) => Promise<Frame> }> {
+function connect(
+  url: string,
+): Promise<{ ws: WebSocket; frames: Frame[]; waitFor: (t: string, timeout?: number) => Promise<Frame> }> {
   const ws = new WebSocket(url);
-    ws.on("error", () => void 0); // swallow late socket errors after the server closes
+  ws.on("error", () => void 0); // swallow late socket errors after the server closes
   const frames: Frame[] = [];
   const waiters: Array<() => void> = [];
   ws.on("message", (data) => {
@@ -58,11 +60,21 @@ describe("voice state signaling", () => {
 
     const { ws, waitFor } = await connect(`${emu.gatewayUrl}?v=10&encoding=json`);
     sockets.push(ws);
-    ws.send(JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildVoiceStates } }));
+    ws.send(
+      JSON.stringify({
+        op: GatewayOpcodes.Identify,
+        d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildVoiceStates },
+      }),
+    );
     await waitFor("READY");
 
     // Join a voice channel.
-    ws.send(JSON.stringify({ op: GatewayOpcodes.VoiceStateUpdate, d: { guild_id: guildId, channel_id: voiceChannel.snowflake, self_mute: false, self_deaf: false } }));
+    ws.send(
+      JSON.stringify({
+        op: GatewayOpcodes.VoiceStateUpdate,
+        d: { guild_id: guildId, channel_id: voiceChannel.snowflake, self_mute: false, self_deaf: false },
+      }),
+    );
 
     const stateUpdate = await waitFor("VOICE_STATE_UPDATE");
     expect((stateUpdate.d as { channel_id: string; user_id: string }).channel_id).toBe(voiceChannel.snowflake);
@@ -89,16 +101,30 @@ describe("voice state signaling", () => {
 
     const { ws, waitFor } = await connect(`${emu.gatewayUrl}?v=10&encoding=json`);
     sockets.push(ws);
-    ws.send(JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildVoiceStates } }));
+    ws.send(
+      JSON.stringify({
+        op: GatewayOpcodes.Identify,
+        d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildVoiceStates },
+      }),
+    );
     await waitFor("READY");
 
-    ws.send(JSON.stringify({ op: GatewayOpcodes.VoiceStateUpdate, d: { guild_id: guildId, channel_id: voiceChannel.snowflake } }));
+    ws.send(
+      JSON.stringify({
+        op: GatewayOpcodes.VoiceStateUpdate,
+        d: { guild_id: guildId, channel_id: voiceChannel.snowflake },
+      }),
+    );
     await waitFor("VOICE_SERVER_UPDATE");
     expect(ds.voiceStates.findBy("guild_snowflake", guildId).some((v) => v.user_snowflake === botId)).toBe(true);
 
     ws.send(JSON.stringify({ op: GatewayOpcodes.VoiceStateUpdate, d: { guild_id: guildId, channel_id: null } }));
     // Wait until the leave is processed.
-    for (let i = 0; i < 100 && ds.voiceStates.findBy("guild_snowflake", guildId).some((v) => v.user_snowflake === botId); i++) {
+    for (
+      let i = 0;
+      i < 100 && ds.voiceStates.findBy("guild_snowflake", guildId).some((v) => v.user_snowflake === botId);
+      i++
+    ) {
       await new Promise((r) => setTimeout(r, 10));
     }
     expect(ds.voiceStates.findBy("guild_snowflake", guildId).some((v) => v.user_snowflake === botId)).toBe(false);
@@ -114,15 +140,29 @@ describe("voice state signaling", () => {
 
     const { ws, waitFor } = await connect(`${emu.gatewayUrl}?v=10&encoding=json`);
     sockets.push(ws);
-    ws.send(JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildVoiceStates } }));
+    ws.send(
+      JSON.stringify({
+        op: GatewayOpcodes.Identify,
+        d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildVoiceStates },
+      }),
+    );
     await waitFor("READY");
-    ws.send(JSON.stringify({ op: GatewayOpcodes.VoiceStateUpdate, d: { guild_id: guildId, channel_id: stageChannel.snowflake } }));
+    ws.send(
+      JSON.stringify({
+        op: GatewayOpcodes.VoiceStateUpdate,
+        d: { guild_id: guildId, channel_id: stageChannel.snowflake },
+      }),
+    );
     await waitFor("VOICE_SERVER_UPDATE");
 
     const patch = await fetch(api(`/guilds/${guildId}/voice-states/@me`, emu.baseUrl), {
       method: "PATCH",
       headers: botHeaders(),
-      body: JSON.stringify({ channel_id: stageChannel.snowflake, suppress: false, request_to_speak_timestamp: new Date().toISOString() }),
+      body: JSON.stringify({
+        channel_id: stageChannel.snowflake,
+        suppress: false,
+        request_to_speak_timestamp: new Date().toISOString(),
+      }),
     });
     expect(patch.status).toBe(204);
     const state = ds.voiceStates.findBy("guild_snowflake", guildId).find((v) => v.user_snowflake === botId)!;

@@ -7,7 +7,9 @@ import type { DiscordGuildJoinRequest } from "../entities.js";
 /** Serialize a guild join request to GuildJoinRequestResponse. */
 function toAPIGuildJoinRequest(r: DiscordGuildJoinRequest, ds: DiscordStore): Record<string, unknown> {
   const user = ds.users.findOneBy("snowflake", r.user_snowflake);
-  const actionedBy = r.actioned_by_user_snowflake ? ds.users.findOneBy("snowflake", r.actioned_by_user_snowflake) : null;
+  const actionedBy = r.actioned_by_user_snowflake
+    ? ds.users.findOneBy("snowflake", r.actioned_by_user_snowflake)
+    : null;
   return {
     id: r.snowflake,
     created_at: r.created_at,
@@ -50,7 +52,8 @@ export function guildSettingsRoutes(ctx: DiscordRouteContext): void {
     const body = (await c.req.json().catch(() => ({}))) as { enabled?: boolean; channel_id?: string | null };
     ds.guilds.update(guild.id, {
       widget_enabled: body.enabled ?? guild.widget_enabled ?? false,
-      widget_channel_snowflake: body.channel_id !== undefined ? body.channel_id : (guild.widget_channel_snowflake ?? null),
+      widget_channel_snowflake:
+        body.channel_id !== undefined ? body.channel_id : (guild.widget_channel_snowflake ?? null),
     });
     const updated = ds.guilds.findOneBy("snowflake", guild.snowflake)!;
     return c.json({ enabled: updated.widget_enabled ?? false, channel_id: updated.widget_channel_snowflake ?? null });
@@ -87,7 +90,10 @@ export function guildSettingsRoutes(ctx: DiscordRouteContext): void {
     if (!getAuth(c, store)) return unauthorized(c);
     if (!guild) return notFound(c);
     const ds = getDiscordStore(store);
-    const body = (await c.req.json().catch(() => ({}))) as { description?: string | null; welcome_channels?: unknown[] };
+    const body = (await c.req.json().catch(() => ({}))) as {
+      description?: string | null;
+      welcome_channels?: unknown[];
+    };
     const welcome = {
       description: body.description !== undefined ? body.description : (guild.welcome_screen?.description ?? null),
       welcome_channels: body.welcome_channels ?? guild.welcome_screen?.welcome_channels ?? [],

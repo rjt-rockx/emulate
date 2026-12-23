@@ -130,7 +130,9 @@ describe("strict_scopes -- GET /users/@me/guilds/:id/member (guilds.members.read
   it("returns 403/50026 when the bearer token lacks `guilds.members.read`", async () => {
     const ctx = createDiscordTestApp(STRICT_SEED);
     const gid = guildId(ctx.store);
-    const res = await ctx.app.request(api(`/users/@me/guilds/${gid}/member`), { headers: bearerHeaders("bt_identify") });
+    const res = await ctx.app.request(api(`/users/@me/guilds/${gid}/member`), {
+      headers: bearerHeaders("bt_identify"),
+    });
     expect(res.status).toBe(403);
     expect((await json<{ code: number }>(res)).code).toBe(50026);
   });
@@ -292,7 +294,9 @@ describe("strict_scopes OFF -- all bearer endpoints are lenient", () => {
   it("GET /users/@me/guilds/:id/member succeeds with a no-scope bearer token when strict_scopes is off", async () => {
     const ctx = createDiscordTestApp(LENIENT_SEED);
     const gid = guildId(ctx.store);
-    const res = await ctx.app.request(api(`/users/@me/guilds/${gid}/member`), { headers: bearerHeaders("bt_no_scope") });
+    const res = await ctx.app.request(api(`/users/@me/guilds/${gid}/member`), {
+      headers: bearerHeaders("bt_no_scope"),
+    });
     expect(res.status).toBe(200);
   });
 
@@ -376,7 +380,9 @@ describe("strict_scopes -- multi-scope token passes all endpoint gates", () => {
     const guildsRes = await ctx.app.request(api("/users/@me/guilds"), { headers: bearerHeaders("bt_all") });
     expect(guildsRes.status).toBe(200);
 
-    const memberRes = await ctx.app.request(api(`/users/@me/guilds/${gid}/member`), { headers: bearerHeaders("bt_all") });
+    const memberRes = await ctx.app.request(api(`/users/@me/guilds/${gid}/member`), {
+      headers: bearerHeaders("bt_all"),
+    });
     expect(memberRes.status).toBe(200);
 
     const rcGetRes = await ctx.app.request(api(`/users/@me/applications/${aid}/role-connection`), {

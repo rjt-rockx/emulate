@@ -20,11 +20,7 @@ import type { AddressInfo } from "node:net";
 import { createDiscordTestApp, api, botHeaders, startDiscordTestEmulator, json } from "../helpers.js";
 import { getDiscordStore } from "../../store.js";
 import { verifyInteraction } from "../../interactions/ed25519.js";
-import {
-  EventWebhookStatus,
-  WebhookType,
-  WebhookEventType,
-} from "../../eventWebhooks.js";
+import { EventWebhookStatus, WebhookType, WebhookEventType } from "../../eventWebhooks.js";
 
 // Helpers
 

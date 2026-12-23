@@ -8,7 +8,7 @@ export default function LandingPage() {
       {/* Hero */}
       <section className="mx-auto max-w-3xl px-6 pb-20 pt-16 sm:pt-24">
         <h1 className="mb-4 text-3xl font-bold tracking-tight text-neutral-900 sm:text-4xl dark:text-neutral-50">
-          Local API emulation for dev and CI
+          API emulators for local dev, CI and sandboxes
         </h1>
         <p className="mb-8 max-w-xl text-base text-neutral-600 dark:text-neutral-400">
           Stateful, production-fidelity replacements for Stripe, GitHub, Google, AWS, and 7 more services. No API keys.
@@ -151,12 +151,17 @@ afterAll(() => github.close())`}</code>
               </div>
             </div>
             <div className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
-              <div className="mb-1 text-sm font-medium text-neutral-900 dark:text-neutral-100">Next.js adapter</div>
+              <div className="mb-1 text-sm font-medium text-neutral-900 dark:text-neutral-100">Framework adapters</div>
               <p className="mb-3 text-sm text-neutral-600 dark:text-neutral-400">
-                Embed in your app. Same origin, no CORS issues, works on Vercel preview deployments.
+                Embed in Next.js or Nuxt. Same origin, no CORS issues, works on preview deployments.
               </p>
-              <div className="overflow-x-auto rounded-md bg-neutral-100 px-3 py-2 font-mono text-xs text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
-                npm install @emulators/adapter-next @emulators/github
+              <div className="space-y-2">
+                <div className="overflow-x-auto rounded-md bg-neutral-100 px-3 py-2 font-mono text-xs text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+                  npm install @emulators/adapter-next @emulators/github
+                </div>
+                <div className="overflow-x-auto rounded-md bg-neutral-100 px-3 py-2 font-mono text-xs text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+                  npm install @emulators/adapter-nuxt @emulators/github
+                </div>
               </div>
             </div>
           </div>
@@ -169,6 +174,7 @@ afterAll(() => github.close())`}</code>
           <div className="flex items-center gap-2 text-sm text-neutral-500">
             <Link
               href="https://vercel.com"
+              aria-label="Vercel"
               className="hover:text-neutral-900 dark:hover:text-neutral-300 transition-colors"
             >
               <svg height="14" strokeLinejoin="round" viewBox="0 0 16 16" width="14" style={{ color: "currentcolor" }}>

@@ -35,7 +35,9 @@ describe("discord application commands", () => {
     const cmd = await json<{ id: string; name: string }>(createRes);
     expect(cmd.name).toBe("ping");
 
-    const list = await json<Array<{ name: string }>>(await app.request(api(`/applications/${aid}/commands`), { headers: botHeaders() }));
+    const list = await json<Array<{ name: string }>>(
+      await app.request(api(`/applications/${aid}/commands`), { headers: botHeaders() }),
+    );
     expect(list.some((c) => c.name === "ping")).toBe(true);
 
     const gid = seededIds(store).guild;
@@ -45,11 +47,14 @@ describe("discord application commands", () => {
       body: JSON.stringify({ name: "hello", description: "guild only" }),
     });
     const guildList = await json<Array<{ name: string }>>(
-      await app.request(api(`/applications/${aid}/guilds/${gid}/commands`), { headers: botHeaders() })
+      await app.request(api(`/applications/${aid}/guilds/${gid}/commands`), { headers: botHeaders() }),
     );
     expect(guildList.some((c) => c.name === "hello")).toBe(true);
 
-    const del = await app.request(api(`/applications/${aid}/commands/${cmd.id}`), { method: "DELETE", headers: botHeaders() });
+    const del = await app.request(api(`/applications/${aid}/commands/${cmd.id}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(del.status).toBe(204);
     expect(getDiscordStore(store).commands.findOneBy("snowflake", cmd.id)).toBeUndefined();
   });
@@ -137,7 +142,12 @@ describe("discord interactions over the gateway", () => {
       ws.once("open", () => r());
       ws.once("error", j);
     });
-    ws.send(JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildMessages } }));
+    ws.send(
+      JSON.stringify({
+        op: GatewayOpcodes.Identify,
+        d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildMessages },
+      }),
+    );
     await waitFor("READY");
 
     // trigger the slash command

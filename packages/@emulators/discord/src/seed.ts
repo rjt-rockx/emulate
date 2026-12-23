@@ -116,7 +116,11 @@ export function seedDefaults(store: Store, _baseUrl: string): void {
 
   const guild = createGuild(ds, { name: "Emulate Server", ownerSnowflake: developer.snowflake });
   addGuildMember(ds, guild.snowflake, botUser.snowflake);
-  const category = createChannel(ds, { name: "Text Channels", type: ChannelType.GuildCategory, guildSnowflake: guild.snowflake });
+  const category = createChannel(ds, {
+    name: "Text Channels",
+    type: ChannelType.GuildCategory,
+    guildSnowflake: guild.snowflake,
+  });
   createChannel(ds, {
     name: "general",
     type: ChannelType.GuildText,
@@ -124,7 +128,12 @@ export function seedDefaults(store: Store, _baseUrl: string): void {
     parentSnowflake: category.snowflake,
     topic: "General discussion",
   });
-  createChannel(ds, { name: "random", type: ChannelType.GuildText, guildSnowflake: guild.snowflake, parentSnowflake: category.snowflake });
+  createChannel(ds, {
+    name: "random",
+    type: ChannelType.GuildText,
+    guildSnowflake: guild.snowflake,
+    parentSnowflake: category.snowflake,
+  });
   createChannel(ds, { name: "General", type: ChannelType.GuildVoice, guildSnowflake: guild.snowflake });
 
   store.setData("discord.strict_scopes", false);
@@ -156,7 +165,11 @@ export function seedFromConfig(store: Store, _baseUrl: string, config: DiscordSe
       ds.applications.update(app.id, patch);
       if (config.application.bot_username) {
         const bot = ds.users.findOneBy("snowflake", app.bot_user_snowflake);
-        if (bot) ds.users.update(bot.id, { username: config.application.bot_username, global_name: config.application.bot_username });
+        if (bot)
+          ds.users.update(bot.id, {
+            username: config.application.bot_username,
+            global_name: config.application.bot_username,
+          });
       }
       if (config.application.bot_token) {
         const existing = ds.tokens.findOneBy("token", config.application.bot_token);
@@ -189,9 +202,7 @@ export function seedFromConfig(store: Store, _baseUrl: string, config: DiscordSe
   const defaultApp = ds.applications.all()[0];
   for (const o of config.oauth_apps ?? []) {
     if (ds.oauthApps.findOneBy("client_id", o.client_id)) continue;
-    const linkedApp = o.application
-      ? (ds.applications.findOneBy("name", o.application) ?? defaultApp)
-      : defaultApp;
+    const linkedApp = o.application ? (ds.applications.findOneBy("name", o.application) ?? defaultApp) : defaultApp;
     ds.oauthApps.insert({
       client_id: o.client_id,
       client_secret: o.client_secret,

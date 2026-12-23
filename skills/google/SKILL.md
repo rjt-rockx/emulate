@@ -1,7 +1,7 @@
 ---
 name: google
-description: Emulated Google OAuth 2.0, OpenID Connect, Gmail, Calendar, and Drive for local development and testing. Use when the user needs to test Google sign-in locally, emulate OIDC discovery, handle Google token exchange, configure Google OAuth clients, work with Gmail messages/drafts/threads/labels, manage Calendar events, upload or list Drive files, or work with Google userinfo without hitting real Google APIs. Triggers include "Google OAuth", "emulate Google", "mock Google login", "test Google sign-in", "OIDC emulator", "Google OIDC", "Gmail API", "Google Calendar", "Google Drive", "local Google auth", or any task requiring a local Google API.
-allowed-tools: Bash(npx emulate:*), Bash(emulate:*), Bash(curl:*)
+description: Emulated Google OAuth 2.0, OpenID Connect, Gmail, Calendar, and Drive for local development and testing. Use when the user needs to test Google sign-in locally, emulate OIDC discovery, handle Google token exchange, configure Google OAuth clients, read the Gmail mailbox profile, work with Gmail messages/drafts/threads/labels, manage Calendar events, upload or list Drive files, or work with Google userinfo without hitting real Google APIs. Triggers include "Google OAuth", "emulate Google", "mock Google login", "test Google sign-in", "OIDC emulator", "Google OIDC", "Gmail API", "Gmail profile", "Google Calendar", "Google Drive", "local Google auth", or any task requiring a local Google API.
+allowed-tools: Bash(npx emulate:*), Bash(curl:*)
 ---
 
 # Google OAuth 2.0 / OIDC + Gmail, Calendar & Drive Emulator
@@ -9,6 +9,8 @@ allowed-tools: Bash(npx emulate:*), Bash(emulate:*), Bash(curl:*)
 OAuth 2.0 and OpenID Connect emulation with authorization code flow, PKCE support, ID tokens, OIDC discovery, refresh tokens, plus Gmail, Google Calendar, and Google Drive REST API surfaces.
 
 ## Start
+
+Local listeners bind to `127.0.0.1` by default. For access from containers or other machines, pass `--host 0.0.0.0` to the CLI or `hostname: '0.0.0.0'` to `createEmulator`. Configure `--base-url` or `baseUrl` for advertised URLs reachable by those clients.
 
 ```bash
 # Google only
@@ -179,6 +181,8 @@ google:
 
 When no OAuth clients are configured, the emulator accepts any `client_id`. With clients configured, strict validation is enforced for `client_id`, `client_secret`, and `redirect_uri`.
 
+Google authentication is permissive by default for local bearer-token workflows. Set `google.strict_scopes: true` in seed config to require emulator-issued, unexpired access tokens on Gmail, Calendar, Drive, and userinfo routes. Invalid credentials return `401 UNAUTHENTICATED`; missing method scopes return `403` with `insufficientPermissions`. Strict mode distinguishes read, write, send, settings, and metadata scopes, and userinfo includes only granted identity claims. Revoking an access or refresh token invalidates the linked access and refresh credentials. Discovery, signing keys, and the sign-in page remain public. This mode checks method scopes; resource-specific grants such as `drive.file` and Gmail add-on scopes are not modeled.
+
 ### Hosted domain (hd) claim
 
 Google Workspace accounts include an `hd` claim in ID tokens and userinfo responses identifying the user's hosted domain. The emulator derives this automatically from the user's email domain. Consumer domains (`gmail.com`, `googlemail.com`) omit the claim, matching real Google behavior.
@@ -199,7 +203,7 @@ curl http://localhost:4002/.well-known/openid-configuration
 curl http://localhost:4002/oauth2/v3/certs
 ```
 
-Returns `{ "keys": [] }`. ID tokens are signed with HS256 using an internal secret.
+Returns the RSA public key used to verify the ID tokens issued by the emulator. Google ID tokens use RS256, and the discovery document advertises the same algorithm.
 
 ### Authorization
 
@@ -272,6 +276,25 @@ curl -X POST http://localhost:4002/oauth2/revoke \
 ## Gmail API
 
 All Gmail endpoints are under `/gmail/v1/users/:userId/...` where `:userId` is `me` or the authenticated user's email.
+
+### Profile
+
+```bash
+# Mailbox profile with message/thread totals and the current historyId
+curl http://localhost:4002/gmail/v1/users/me/profile \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{
+  "emailAddress": "testuser@gmail.com",
+  "messagesTotal": 4,
+  "threadsTotal": 3,
+  "historyId": "17672256000001234"
+}
+```
+
+`messagesTotal` and `threadsTotal` count mailbox messages and unique threads, ignoring trashed and spam messages. `historyId` matches the value `users.history.list` reports, so it can be passed directly as `startHistoryId` to pick up changes from this point.
 
 ### Messages
 
@@ -469,6 +492,14 @@ curl http://localhost:4002/gmail/v1/users/me/settings/sendAs \
 
 ## Google Calendar API
 
+### Discovery
+
+The Calendar discovery document is public and describes the Calendar v3 methods supported by the emulator:
+
+```bash
+curl http://localhost:4002/discovery/v1/apis/calendar/v3/rest
+```
+
 ### Calendar List
 
 ```bash
@@ -477,6 +508,12 @@ curl http://localhost:4002/calendar/v3/users/me/calendarList \
 ```
 
 ### Events
+
+`PATCH` updates only the fields you send and keeps the rest, while `PUT` replaces the whole event and
+therefore requires `start` and `end`. A client-supplied event ID must be 5 to 1024 base32hex
+characters, and reusing an ID in the same calendar returns 409. Strict scope mode accepts
+`calendar.events` for writes, `calendar.events.readonly` for event reads, and `calendar.freebusy`
+or `calendar.events.freebusy` for `freeBusy`.
 
 ```bash
 # List events (filter by time range, search, order)
@@ -493,6 +530,74 @@ curl -X POST http://localhost:4002/calendar/v3/calendars/primary/events \
 # Delete event
 curl -X DELETE http://localhost:4002/calendar/v3/calendars/primary/events/evt_kickoff \
   -H "Authorization: Bearer $TOKEN"
+
+# Read one event
+curl http://localhost:4002/calendar/v3/calendars/primary/events/evt_kickoff \
+  -H "Authorization: Bearer $TOKEN"
+
+# Update the fields you send and keep the rest
+curl -X PATCH http://localhost:4002/calendar/v3/calendars/primary/events/evt_kickoff \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"summary": "Team Meeting (moved)"}'
+
+# Replace the whole event
+curl -X PUT http://localhost:4002/calendar/v3/calendars/primary/events/evt_kickoff \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"summary": "Team Meeting", "start": {"dateTime": "2025-01-11T14:00:00Z"}, "end": {"dateTime": "2025-01-11T15:00:00Z"}}'
+```
+
+### Incremental sync
+
+Every event list returns `updated` and a final-page `nextSyncToken`. Send that token as `syncToken`
+to receive only the events that changed since then; a deleted event comes back as
+`{ "id": ..., "status": "cancelled" }`. Tokens belong to one user and calendar, and `iCalUID`,
+`orderBy`, `privateExtendedProperty`, `q`, `sharedExtendedProperty`, `timeMin`, `timeMax`,
+`updatedMin`, and `showDeleted=false` cannot be combined with `syncToken` and return 400. An unknown,
+foreign, or expired token returns 410 with reason `fullSyncRequired`, so clear local state and run a
+full sync. The change log keeps at most 1,000 entries and 32 MiB per calendar.
+
+```bash
+# Full sync, then keep nextSyncToken from the last page
+curl "http://localhost:4002/calendar/v3/calendars/primary/events?maxResults=250" \
+  -H "Authorization: Bearer $TOKEN"
+
+# Later: fetch only what changed
+curl "http://localhost:4002/calendar/v3/calendars/primary/events?syncToken=$SYNC_TOKEN" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Calendar watch channels
+
+Register a channel to receive a callback for committed event writes. The emulator answers with an
+`api#channel`, sends one `sync` notification right away, and then sends `exists` for each create,
+update, or delete. A channel `id` is limited to 64 characters, a `token` to 256 characters, and the
+lifetime to seven days. Callback addresses must be absolute URLs without embedded credentials. Remote
+callbacks require HTTPS, and loopback, private, carrier-grade NAT, link-local, unique-local, and
+metadata addresses are refused by default. To reach a local or private receiver, list its exact
+`scheme://host:port` origin in `calendar_watch_allowed_origins`; the emulator re-checks that allowlist on
+every delivery, so removing an origin stops later notifications. Delivery waits up to five seconds,
+never retries, and never undoes the write.
+
+```yaml
+google:
+  calendar_watch_allowed_origins:
+    - http://127.0.0.1:3000
+```
+
+```bash
+# Start watching one calendar
+curl -X POST http://localhost:4002/calendar/v3/calendars/primary/events/watch \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id": "watch-1", "type": "web_hook", "address": "http://127.0.0.1:3000/calendar", "token": "local"}'
+
+# Stop the channel with the returned id and resourceId
+curl -X POST http://localhost:4002/calendar/v3/channels/stop \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id": "watch-1", "resourceId": "RESOURCE_ID"}'
 ```
 
 ### FreeBusy
@@ -598,3 +703,7 @@ curl -X POST $BASE/gmail/v1/users/me/messages/send \
 curl "$BASE/gmail/v1/users/me/threads?labelIds=INBOX" \
   -H "Authorization: Bearer $TOKEN"
 ```
+
+## Custom emulators alongside built-ins
+
+Use `npx emulate init --custom inventory` to scaffold a third-party API emulator and test. Register it in `emulate.config.ts` with `defineConfig` from `emulate`, alongside built-in entries such as `{ emulator: "google" }`. Run `npx emulate start --watch` to reload imports and inspect custom state at the printed `/_emulate` URL. Successful reloads reset the run to seed. Existing flat seed configs still work; `--config` selects an explicit file. For authoring and testing third-party API emulators, see https://emulate.dev/docs/custom-emulators.

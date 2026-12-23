@@ -20,7 +20,10 @@ import type { APIAutoModerationRule } from "discord-api-types/v10";
 import type { DiscordAutoModRule } from "../entities.js";
 
 /** Per-trigger-type required keys the spec mandates on trigger_metadata (filled with defaults). */
-function normalizeTriggerMetadata(triggerType: number, meta: Record<string, unknown> | null | undefined): Record<string, unknown> {
+function normalizeTriggerMetadata(
+  triggerType: number,
+  meta: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
   const m: Record<string, unknown> = { ...(meta ?? {}) };
   if (triggerType === 1) {
     // KEYWORD: keyword_filter + regex_patterns + allow_list are all required.
@@ -52,7 +55,10 @@ export function toAPIAutoMod(r: DiscordAutoModRule): APIAutoModerationRule {
     name: r.name,
     event_type: r.event_type,
     trigger_type: r.trigger_type,
-    trigger_metadata: normalizeTriggerMetadata(r.trigger_type, r.trigger_metadata as Record<string, unknown> | null | undefined),
+    trigger_metadata: normalizeTriggerMetadata(
+      r.trigger_type,
+      r.trigger_metadata as Record<string, unknown> | null | undefined,
+    ),
     actions,
     enabled: r.enabled,
     exempt_roles: r.exempt_roles,
@@ -172,16 +178,22 @@ function validateAutoModRuleBody(
         } else if (type === 3) {
           // TIMEOUT requires duration_seconds (<= 2419200) and is only allowed on KEYWORD (1) and MENTION_SPAM (5).
           if (triggerType !== 1 && triggerType !== 5) {
-            errors[`actions.${i}.type`] = "TIMEOUT action can only be used with KEYWORD and MENTION_SPAM trigger types.";
+            errors[`actions.${i}.type`] =
+              "TIMEOUT action can only be used with KEYWORD and MENTION_SPAM trigger types.";
           }
           if (!metadata || typeof metadata.duration_seconds !== "number") {
             errors[`actions.${i}.metadata.duration_seconds`] = "This field is required.";
           } else if (metadata.duration_seconds > TIMEOUT_MAX_DURATION) {
-            errors[`actions.${i}.metadata.duration_seconds`] = `Value must be 1 day, ${TIMEOUT_MAX_DURATION} seconds or less.`;
+            errors[`actions.${i}.metadata.duration_seconds`] =
+              `Value must be 1 day, ${TIMEOUT_MAX_DURATION} seconds or less.`;
           }
         } else if (type === 1) {
           // BLOCK_MESSAGE custom_message is optional but capped at 150 chars.
-          if (metadata && typeof metadata.custom_message === "string" && metadata.custom_message.length > CUSTOM_MESSAGE_MAX) {
+          if (
+            metadata &&
+            typeof metadata.custom_message === "string" &&
+            metadata.custom_message.length > CUSTOM_MESSAGE_MAX
+          ) {
             errors[`actions.${i}.metadata.custom_message`] = `Must be ${CUSTOM_MESSAGE_MAX} or fewer in length.`;
           }
         }
@@ -201,7 +213,8 @@ function validateAutoModRuleBody(
         } else if (tm.keyword_filter.length > KEYWORD_FILTER_MAX_ARRAY) {
           errors["trigger_metadata.keyword_filter"] = `Must be ${KEYWORD_FILTER_MAX_ARRAY} or fewer in length.`;
         } else if (tm.keyword_filter.some((k) => k.length > KEYWORD_FILTER_MAX_CHARS)) {
-          errors["trigger_metadata.keyword_filter"] = `Each keyword must be ${KEYWORD_FILTER_MAX_CHARS} or fewer in length.`;
+          errors["trigger_metadata.keyword_filter"] =
+            `Each keyword must be ${KEYWORD_FILTER_MAX_CHARS} or fewer in length.`;
         }
       }
       if (tm.regex_patterns !== undefined) {
@@ -210,11 +223,15 @@ function validateAutoModRuleBody(
         } else if (tm.regex_patterns.length > REGEX_PATTERNS_MAX_ARRAY) {
           errors["trigger_metadata.regex_patterns"] = `Must be ${REGEX_PATTERNS_MAX_ARRAY} or fewer in length.`;
         } else if (tm.regex_patterns.some((p) => p.length > REGEX_PATTERNS_MAX_CHARS)) {
-          errors["trigger_metadata.regex_patterns"] = `Each pattern must be ${REGEX_PATTERNS_MAX_CHARS} or fewer in length.`;
+          errors["trigger_metadata.regex_patterns"] =
+            `Each pattern must be ${REGEX_PATTERNS_MAX_CHARS} or fewer in length.`;
         }
       }
       if (tm.presets !== undefined) {
-        if (!Array.isArray(tm.presets) || !tm.presets.every((p) => typeof p === "number" && KEYWORD_PRESET_TYPES.has(p))) {
+        if (
+          !Array.isArray(tm.presets) ||
+          !tm.presets.every((p) => typeof p === "number" && KEYWORD_PRESET_TYPES.has(p))
+        ) {
           errors["trigger_metadata.presets"] = "Value must be an array of (1, 2, 3).";
         }
       }
@@ -252,7 +269,9 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
 
   // ----- Stage instances -----
   app.post("/api/v:version/stage-instances", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
 
     // channel_id and topic (1-120) are required per the create JSON params.
@@ -271,7 +290,12 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
       return discordError(c, 400, "Stage already open.", 150006);
     }
     // [ST2] Require stage moderator permissions.
-    { const _p = requirePermission(c, store, auth.user?.snowflake, STAGE_MOD_PERMISSION, { channelId: channel.snowflake }); if (_p) return _p; }
+    {
+      const _p = requirePermission(c, store, auth.user?.snowflake, STAGE_MOD_PERMISSION, {
+        channelId: channel.snowflake,
+      });
+      if (_p) return _p;
+    }
 
     let privacyLevel = 2; // default GUILD_ONLY
     if (body.privacy_level !== undefined) {
@@ -281,8 +305,7 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
       privacyLevel = body.privacy_level;
     }
 
-    const scheduledEvent =
-      typeof body.guild_scheduled_event_id === "string" ? body.guild_scheduled_event_id : null;
+    const scheduledEvent = typeof body.guild_scheduled_event_id === "string" ? body.guild_scheduled_event_id : null;
 
     const stage = ds.stageInstances.insert({
       snowflake: snowflake(),
@@ -294,7 +317,12 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
       guild_scheduled_event_snowflake: scheduledEvent,
     });
     const payload = toAPIStageInstance(stage);
-    bus.publish({ t: "STAGE_INSTANCE_CREATE", guildId: stage.guild_snowflake, requiredIntents: Intents.Guilds, d: payload });
+    bus.publish({
+      t: "STAGE_INSTANCE_CREATE",
+      guildId: stage.guild_snowflake,
+      requiredIntents: Intents.Guilds,
+      d: payload,
+    });
     recordAudit(ds, bus, {
       guildSnowflake: stage.guild_snowflake,
       actionType: AuditLogEvent.StageInstanceCreate,
@@ -307,18 +335,27 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/stage-instances/:channelId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const stage = ds.stageInstances.findOneBy("channel_snowflake", c.req.param("channelId"));
     if (!stage) return unknownStageInstance(c);
     return c.json(toAPIStageInstance(stage));
   });
 
   app.patch("/api/v:version/stage-instances/:channelId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const stage = ds.stageInstances.findOneBy("channel_snowflake", c.req.param("channelId"));
     if (!stage) return unknownStageInstance(c);
     // [ST2] Require stage moderator permissions.
-    { const _p = requirePermission(c, store, auth.user?.snowflake, STAGE_MOD_PERMISSION, { channelId: stage.channel_snowflake }); if (_p) return _p; }
+    {
+      const _p = requirePermission(c, store, auth.user?.snowflake, STAGE_MOD_PERMISSION, {
+        channelId: stage.channel_snowflake,
+      });
+      if (_p) return _p;
+    }
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const stageChanges: unknown[] = [];
     const patch: Record<string, unknown> = {};
@@ -338,7 +375,12 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
     }
     if (Object.keys(patch).length > 0) ds.stageInstances.update(stage.id, patch);
     const payload = toAPIStageInstance(ds.stageInstances.findOneBy("snowflake", stage.snowflake)!);
-    bus.publish({ t: "STAGE_INSTANCE_UPDATE", guildId: stage.guild_snowflake, requiredIntents: Intents.Guilds, d: payload });
+    bus.publish({
+      t: "STAGE_INSTANCE_UPDATE",
+      guildId: stage.guild_snowflake,
+      requiredIntents: Intents.Guilds,
+      d: payload,
+    });
     if (stageChanges.length > 0) {
       recordAudit(ds, bus, {
         guildSnowflake: stage.guild_snowflake,
@@ -353,14 +395,26 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/stage-instances/:channelId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const stage = ds.stageInstances.findOneBy("channel_snowflake", c.req.param("channelId"));
     if (!stage) return unknownStageInstance(c);
     // [ST2] Require stage moderator permissions.
-    { const _p = requirePermission(c, store, auth.user?.snowflake, STAGE_MOD_PERMISSION, { channelId: stage.channel_snowflake }); if (_p) return _p; }
+    {
+      const _p = requirePermission(c, store, auth.user?.snowflake, STAGE_MOD_PERMISSION, {
+        channelId: stage.channel_snowflake,
+      });
+      if (_p) return _p;
+    }
     const payload = toAPIStageInstance(stage);
     ds.stageInstances.delete(stage.id);
-    bus.publish({ t: "STAGE_INSTANCE_DELETE", guildId: stage.guild_snowflake, requiredIntents: Intents.Guilds, d: payload });
+    bus.publish({
+      t: "STAGE_INSTANCE_DELETE",
+      guildId: stage.guild_snowflake,
+      requiredIntents: Intents.Guilds,
+      d: payload,
+    });
     recordAudit(ds, bus, {
       guildSnowflake: stage.guild_snowflake,
       actionType: AuditLogEvent.StageInstanceDelete,
@@ -374,29 +428,47 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
 
   // ----- Auto-moderation rules -----
   app.get("/api/v:version/guilds/:guildId/auto-moderation/rules", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     // [A1] All auto-mod routes require MANAGE_GUILD.
-    { const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId }); if (_p) return _p; }
+    {
+      const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId });
+      if (_p) return _p;
+    }
     return c.json(ds.autoModRules.findBy("guild_snowflake", guildId).map(toAPIAutoMod));
   });
 
   app.get("/api/v:version/guilds/:guildId/auto-moderation/rules/:ruleId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     // [A1] All auto-mod routes require MANAGE_GUILD.
-    { const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId }); if (_p) return _p; }
+    {
+      const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId });
+      if (_p) return _p;
+    }
     const rule = ds.autoModRules.findOneBy("snowflake", c.req.param("ruleId"));
     if (!rule || rule.guild_snowflake !== guildId) return notFound(c);
     return c.json(toAPIAutoMod(rule));
   });
 
   app.post("/api/v:version/guilds/:guildId/auto-moderation/rules", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
-    { const _g = requireGuild(c, ds, guildId); if (_g instanceof Response) return _g; }
+    {
+      const _g = requireGuild(c, ds, guildId);
+      if (_g instanceof Response) return _g;
+    }
     // [A1] All auto-mod routes require MANAGE_GUILD.
-    { const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId }); if (_p) return _p; }
+    {
+      const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId });
+      if (_p) return _p;
+    }
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
 
     // [A2] `actions` is required on Create.
@@ -450,7 +522,12 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
       exempt_channels: (body.exempt_channels as string[]) ?? [],
     });
     const payload = toAPIAutoMod(rule);
-    bus.publish({ t: "AUTO_MODERATION_RULE_CREATE", guildId, requiredIntents: Intents.AutoModerationConfiguration, d: payload });
+    bus.publish({
+      t: "AUTO_MODERATION_RULE_CREATE",
+      guildId,
+      requiredIntents: Intents.AutoModerationConfiguration,
+      d: payload,
+    });
     recordAudit(ds, bus, {
       guildSnowflake: guildId,
       actionType: AuditLogEvent.AutoModerationRuleCreate,
@@ -463,10 +540,15 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.patch("/api/v:version/guilds/:guildId/auto-moderation/rules/:ruleId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     // [A1] All auto-mod routes require MANAGE_GUILD.
-    { const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId }); if (_p) return _p; }
+    {
+      const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId });
+      if (_p) return _p;
+    }
     const rule = ds.autoModRules.findOneBy("snowflake", c.req.param("ruleId"));
     if (!rule || rule.guild_snowflake !== guildId) return notFound(c);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -496,7 +578,12 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
     }));
     ds.autoModRules.update(rule.id, patch);
     const payload = toAPIAutoMod(ds.autoModRules.findOneBy("snowflake", rule.snowflake)!);
-    bus.publish({ t: "AUTO_MODERATION_RULE_UPDATE", guildId: rule.guild_snowflake, requiredIntents: Intents.AutoModerationConfiguration, d: payload });
+    bus.publish({
+      t: "AUTO_MODERATION_RULE_UPDATE",
+      guildId: rule.guild_snowflake,
+      requiredIntents: Intents.AutoModerationConfiguration,
+      d: payload,
+    });
     if (autoModChanges.length > 0) {
       recordAudit(ds, bus, {
         guildSnowflake: rule.guild_snowflake,
@@ -511,15 +598,25 @@ export function moderationRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/guilds/:guildId/auto-moderation/rules/:ruleId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     // [A1] All auto-mod routes require MANAGE_GUILD.
-    { const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId }); if (_p) return _p; }
+    {
+      const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId });
+      if (_p) return _p;
+    }
     const rule = ds.autoModRules.findOneBy("snowflake", c.req.param("ruleId"));
     if (!rule || rule.guild_snowflake !== guildId) return notFound(c);
     const payload = toAPIAutoMod(rule);
     ds.autoModRules.delete(rule.id);
-    bus.publish({ t: "AUTO_MODERATION_RULE_DELETE", guildId: rule.guild_snowflake, requiredIntents: Intents.AutoModerationConfiguration, d: payload });
+    bus.publish({
+      t: "AUTO_MODERATION_RULE_DELETE",
+      guildId: rule.guild_snowflake,
+      requiredIntents: Intents.AutoModerationConfiguration,
+      d: payload,
+    });
     recordAudit(ds, bus, {
       guildSnowflake: rule.guild_snowflake,
       actionType: AuditLogEvent.AutoModerationRuleDelete,

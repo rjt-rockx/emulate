@@ -23,13 +23,7 @@ import {
   requireGuild,
   getGuildMember,
 } from "../helpers.js";
-import {
-  createGuild,
-  createRole,
-  addGuildMember,
-  createEmoji,
-  type CreateRoleInput,
-} from "../factories.js";
+import { createGuild, createRole, addGuildMember, createEmoji, type CreateRoleInput } from "../factories.js";
 import { Intents } from "../gateway/intents.js";
 import { PermissionFlags } from "../permissions.js";
 import type { DiscordStore } from "../store.js";
@@ -98,7 +92,9 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
 
   // Modify the current member (nick/avatar/banner/bio).
   app.patch("/api/v:version/guilds/:guildId/members/@me", async (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const member = getGuildMember(ds, guildId, auth.user!.snowflake);
     if (!member) return unknownMember(c);
@@ -127,7 +123,9 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
 
   // Deprecated set-own-nick alias (returns just the nick).
   app.patch("/api/v:version/guilds/:guildId/members/@me/nick", async (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const member = getGuildMember(ds, guildId, auth.user!.snowflake);
     if (!member) return unknownMember(c);
@@ -138,9 +136,14 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
 
   // Search guild members by username/nick prefix.
   app.get("/api/v:version/guilds/:guildId/members/search", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
-    { const _g = requireGuild(c, ds, guildId); if (_g instanceof Response) return _g; }
+    {
+      const _g = requireGuild(c, ds, guildId);
+      if (_g instanceof Response) return _g;
+    }
     const query = (c.req.query("query") ?? "").toLowerCase();
     const limit = Math.min(Number(c.req.query("limit") ?? 1) || 1, 1000);
     const matches = ds.members
@@ -160,9 +163,14 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   // Per-role member counts (literal — must precede /roles/:roleId).
   // Per the API docs: "Does not include the @everyone role."
   app.get("/api/v:version/guilds/:guildId/roles/member-counts", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
-    { const _g = requireGuild(c, ds, guildId); if (_g instanceof Response) return _g; }
+    {
+      const _g = requireGuild(c, ds, guildId);
+      if (_g instanceof Response) return _g;
+    }
     const counts: Record<string, number> = {};
     for (const role of ds.roles.findBy("guild_snowflake", guildId)) {
       // The @everyone role has snowflake == guild snowflake — excluded per API docs.
@@ -177,18 +185,24 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   // Guild core
 
   app.get("/api/v:version/guilds/:guildId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const withCounts = c.req.query("with_counts") === "true";
     return c.json(toAPIGuild(guild, ds, { withCounts }));
   });
 
   // Guild preview (public-facing subset; available to bots in the guild here).
   app.get("/api/v:version/guilds/:guildId/preview", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const memberCount = ds.members.findBy("guild_snowflake", guildId).length;
     return c.json({
       id: guild.snowflake,
@@ -207,7 +221,9 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.post("/api/v:version/guilds", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     let body: Record<string, unknown> = {};
     try {
       body = await c.req.json();
@@ -224,15 +240,24 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     const fullGuild = toAPIGuild(guild, ds, { full: true });
     // The creating bot is now in the guild: deliver GUILD_CREATE to its live session.
     if (auth.user) {
-      bus.publish({ t: "GUILD_CREATE", guildId: guild.snowflake, requiredIntents: 0, targetUserId: auth.user.snowflake, d: fullGuild });
+      bus.publish({
+        t: "GUILD_CREATE",
+        guildId: guild.snowflake,
+        requiredIntents: 0,
+        targetUserId: auth.user.snowflake,
+        d: fullGuild,
+      });
     }
     return c.json(fullGuild, 201);
   });
 
   app.patch("/api/v:version/guilds/:guildId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
 
     // G3: Require MANAGE_GUILD permission to modify the guild.
     const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId });
@@ -289,7 +314,9 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
       if ((addedCommunity || removedCommunity) && permissionsEnforced(store)) {
         if (guild.owner_snowflake !== auth.user?.snowflake) {
           // Check ADMINISTRATOR permission.
-          const adminDenied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.Administrator, { guildId });
+          const adminDenied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.Administrator, {
+            guildId,
+          });
           if (adminDenied) return adminDenied;
         }
       }
@@ -350,9 +377,12 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/guilds/:guildId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
 
     // G3: Deleting a guild requires the caller to be the guild owner.
     if (permissionsEnforced(store) && guild.owner_snowflake !== auth.user?.snowflake) {
@@ -386,16 +416,21 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   // Roles
 
   app.get("/api/v:version/guilds/:guildId/roles", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const roles = ds.roles.findBy("guild_snowflake", guildId).map(toAPIRole);
     return c.json(roles);
   });
 
   // Get a single role.
   app.get("/api/v:version/guilds/:guildId/roles/:roleId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
     const role = ds.roles.findOneBy("snowflake", c.req.param("roleId"));
     if (!role || role.guild_snowflake !== guildId) return unknownRole(c);
@@ -404,9 +439,14 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
 
   // Reorder roles (batch position update). Returns all guild roles.
   app.patch("/api/v:version/guilds/:guildId/roles", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
-    { const _g = requireGuild(c, ds, guildId); if (_g instanceof Response) return _g; }
+    {
+      const _g = requireGuild(c, ds, guildId);
+      if (_g instanceof Response) return _g;
+    }
     const body = (await c.req.json().catch(() => [])) as Array<{ id: string; position?: number }>;
     for (const entry of Array.isArray(body) ? body : []) {
       const role = ds.roles.findOneBy("snowflake", entry.id);
@@ -420,9 +460,12 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.post("/api/v:version/guilds/:guildId/roles", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageRoles, { guildId });
     if (denied) return denied;
     let body: Record<string, unknown> = {};
@@ -472,10 +515,13 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.patch("/api/v:version/guilds/:guildId/roles/:roleId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const roleId = c.req.param("roleId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const role = ds.roles.findOneBy("snowflake", roleId);
     if (!role || role.guild_snowflake !== guildId) return unknownRole(c);
     const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageRoles, { guildId });
@@ -542,10 +588,13 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/guilds/:guildId/roles/:roleId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const roleId = c.req.param("roleId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const role = ds.roles.findOneBy("snowflake", roleId);
     if (!role || role.guild_snowflake !== guildId) return unknownRole(c);
     const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageRoles, { guildId });
@@ -581,9 +630,12 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   // Members
 
   app.get("/api/v:version/guilds/:guildId/members", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     // Pagination: ascending by user id, `limit` (1-1000, default 1) members after `after`.
     const limitRaw = Number(c.req.query("limit"));
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), 1000) : 1;
@@ -600,20 +652,26 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/guilds/:guildId/members/:userId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
     const userId = c.req.param("userId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const member = getGuildMember(ds, guildId, userId);
     if (!member) return unknownMember(c);
     return c.json(toAPIMember(member, ds));
   });
 
   app.put("/api/v:version/guilds/:guildId/members/:userId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
     const userId = c.req.param("userId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const user = ds.users.findOneBy("snowflake", userId);
     if (!user) return unknownUser(c);
     let body: Record<string, unknown> = {};
@@ -652,10 +710,13 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.patch("/api/v:version/guilds/:guildId/members/:userId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const userId = c.req.param("userId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const member = getGuildMember(ds, guildId, userId);
     if (!member) return unknownMember(c);
     let body: Record<string, unknown> = {};
@@ -669,7 +730,8 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     if (body.roles !== undefined) patch.role_snowflakes = body.roles;
     if (body.deaf !== undefined) patch.deaf = body.deaf;
     if (body.mute !== undefined) patch.mute = body.mute;
-    if (body.communication_disabled_until !== undefined) patch.communication_disabled_until = body.communication_disabled_until;
+    if (body.communication_disabled_until !== undefined)
+      patch.communication_disabled_until = body.communication_disabled_until;
     if (body.flags !== undefined) patch.flags = body.flags;
     const previousRoles = member.role_snowflakes;
     if (Object.keys(patch).length > 0) ds.members.update(member.id, patch);
@@ -731,10 +793,13 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/guilds/:guildId/members/:userId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const userId = c.req.param("userId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const member = getGuildMember(ds, guildId, userId);
     if (!member) return unknownMember(c);
     const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.KickMembers, { guildId });
@@ -763,11 +828,14 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
 
   // Add a single role to a member.
   app.put("/api/v:version/guilds/:guildId/members/:userId/roles/:roleId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const userId = c.req.param("userId");
     const roleId = c.req.param("roleId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const member = getGuildMember(ds, guildId, userId);
     if (!member) return unknownMember(c);
     const role = ds.roles.findOneBy("snowflake", roleId);
@@ -804,7 +872,9 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
 
   // Remove a single role from a member.
   app.delete("/api/v:version/guilds/:guildId/members/:userId/roles/:roleId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const userId = c.req.param("userId");
     const roleId = c.req.param("roleId");
@@ -835,27 +905,36 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   // Emojis
 
   app.get("/api/v:version/guilds/:guildId/emojis", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const emojis = ds.emojis.findBy("guild_snowflake", guildId).map((e) => toAPIEmoji(e, ds));
     return c.json(emojis);
   });
 
   app.get("/api/v:version/guilds/:guildId/emojis/:emojiId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
     const emojiId = c.req.param("emojiId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const emoji = ds.emojis.findOneBy("snowflake", emojiId);
     if (!emoji || emoji.guild_snowflake !== guildId) return unknownEmoji(c);
     return c.json(toAPIEmoji(emoji, ds));
   });
 
   app.post("/api/v:version/guilds/:guildId/emojis", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     let body: Record<string, unknown> = {};
     try {
       body = await c.req.json();
@@ -896,10 +975,13 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.patch("/api/v:version/guilds/:guildId/emojis/:emojiId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const emojiId = c.req.param("emojiId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const emoji = ds.emojis.findOneBy("snowflake", emojiId);
     if (!emoji || emoji.guild_snowflake !== guildId) return unknownEmoji(c);
     let body: Record<string, unknown> = {};
@@ -933,10 +1015,13 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/guilds/:guildId/emojis/:emojiId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const emojiId = c.req.param("emojiId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const emoji = ds.emojis.findOneBy("snowflake", emojiId);
     if (!emoji || emoji.guild_snowflake !== guildId) return unknownEmoji(c);
     ds.emojis.delete(emoji.id);

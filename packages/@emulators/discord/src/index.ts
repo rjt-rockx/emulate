@@ -1,16 +1,16 @@
-import type { Server } from "node:http";
 import {
+  type Context,
   type Hono,
   type AppEnv,
   type Store,
   type WebhookDispatcher,
   type TokenMap,
   type ServicePlugin,
-  type PluginDisposer,
 } from "@emulators/core";
 import { getDiscordRuntime, clearDiscordRuntime } from "./runtime.js";
 import { getRateLimiter } from "./rateLimiter.js";
 import { GatewayServer } from "./gateway/server.js";
+import { discordError } from "./helpers.js";
 import { type DiscordRouteContext } from "./context.js";
 import { seedDefaults } from "./seed.js";
 
@@ -44,12 +44,27 @@ import { voiceRoutes } from "./routes/voice.js";
 import { miscRoutes } from "./routes/misc.js";
 import { eventWebhookRoutes } from "./eventWebhooks.js";
 
+/** Discord's shape for errors raised outside a route, e.g. `{"message": "404: Not Found", "code": 0}`. */
+function formatError(error: unknown, c: Context<AppEnv>, status: number): Response {
+  const reason = status < 500 && error instanceof Error ? error.message : "Internal Server Error";
+  return discordError(c, status, `${status}: ${reason}`);
+}
+
 export const discordPlugin: ServicePlugin = {
   name: "discord",
+  rateLimit: false,
+  formatError,
 
   register(app: Hono<AppEnv>, store: Store, webhooks: WebhookDispatcher, baseUrl: string, _tokenMap?: TokenMap): void {
     const runtime = getDiscordRuntime(store);
     const ctx: DiscordRouteContext = { app, store, webhooks, baseUrl, bus: runtime.bus };
+
+    // Discord sends a bare `application/json`, and strict clients (discord.py) match it exactly.
+    app.use("*", (c, next) => {
+      const json = c.json.bind(c);
+      c.json = (data, status, headers) => json(data, status, headers ?? { "Content-Type": "application/json" });
+      return next();
+    });
 
     // Discord-style rate limiting: real per-route buckets + a global budget. Every REST
     // response carries the X-RateLimit-* headers; an exhausted bucket returns a 429 with a
@@ -79,7 +94,11 @@ export const discordPlugin: ServicePlugin = {
         // The standard rate-limit body carries no `code` (topics/rate-limits.mdx); it is optional
         // and absent from every documented example.
         return c.json(
-          { message: "You are being rate limited.", retry_after: decision.resetAfterMs / 1000, global: decision.global },
+          {
+            message: "You are being rate limited.",
+            retry_after: decision.resetAfterMs / 1000,
+            global: decision.global,
+          },
           429,
         );
       }
@@ -121,13 +140,16 @@ export const discordPlugin: ServicePlugin = {
     seedDefaults(store, baseUrl);
   },
 
-  attach(server: Server, store: Store, baseUrl: string): PluginDisposer {
+  upgrade(upgrade, store, baseUrl): void {
+    const raw = upgrade.take();
+    if (!raw) return;
     const runtime = getDiscordRuntime(store);
-    const gateway = new GatewayServer(server, store, baseUrl, runtime.bus);
-    return async () => {
-      await gateway.close();
-      clearDiscordRuntime(store);
-    };
+    runtime.gateway ??= new GatewayServer(store, baseUrl, runtime.bus);
+    runtime.gateway.handleUpgrade(raw.request, raw.socket, raw.head);
+  },
+
+  async close(store): Promise<void> {
+    await clearDiscordRuntime(store);
   },
 };
 

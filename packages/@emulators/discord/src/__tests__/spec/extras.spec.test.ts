@@ -65,9 +65,9 @@ describe("channel.mdx — pinned messages", () => {
       headers: botHeaders(),
     });
     expect(unpin.status).toBe(204);
-    const pinned = (await (await app.request(api(`/channels/${textChannel}/pins`), { headers: botHeaders() })).json()) as Array<
-      Record<string, unknown>
-    >;
+    const pinned = (await (
+      await app.request(api(`/channels/${textChannel}/pins`), { headers: botHeaders() })
+    ).json()) as Array<Record<string, unknown>>;
     expect(pinned.some((m) => m.id === msg.snowflake)).toBe(false);
   });
 
@@ -165,8 +165,18 @@ describe("guild message search", () => {
   it("returns grouped matches and a total_results count, filtered by content", async () => {
     const { app, store } = createDiscordTestApp();
     const { ds, guild, textChannel, developer } = ids(store);
-    createMessage(ds, { channelSnowflake: textChannel, guildSnowflake: guild, authorSnowflake: developer, content: "needle here" });
-    createMessage(ds, { channelSnowflake: textChannel, guildSnowflake: guild, authorSnowflake: developer, content: "unrelated" });
+    createMessage(ds, {
+      channelSnowflake: textChannel,
+      guildSnowflake: guild,
+      authorSnowflake: developer,
+      content: "needle here",
+    });
+    createMessage(ds, {
+      channelSnowflake: textChannel,
+      guildSnowflake: guild,
+      authorSnowflake: developer,
+      content: "unrelated",
+    });
     const res = await app.request(api(`/guilds/${guild}/messages/search?content=needle`), { headers: botHeaders() });
     expect(res.status).toBe(200);
     const body = await json<{ messages: Array<Array<Record<string, unknown>>>; total_results: number }>(res);
@@ -192,10 +202,17 @@ describe("guild message search", () => {
   it("[M2] response always includes doing_deep_historical_index: false and no reactions key", async () => {
     const { app, store } = createDiscordTestApp();
     const { ds, guild, textChannel, developer } = ids(store);
-    createMessage(ds, { channelSnowflake: textChannel, guildSnowflake: guild, authorSnowflake: developer, content: "check-m2" });
+    createMessage(ds, {
+      channelSnowflake: textChannel,
+      guildSnowflake: guild,
+      authorSnowflake: developer,
+      content: "check-m2",
+    });
     const res = await app.request(api(`/guilds/${guild}/messages/search?content=check-m2`), { headers: botHeaders() });
     expect(res.status).toBe(200);
-    const body = await json<{ messages: Array<Array<Record<string, unknown>>>; doing_deep_historical_index: boolean }>(res);
+    const body = await json<{ messages: Array<Array<Record<string, unknown>>>; doing_deep_historical_index: boolean }>(
+      res,
+    );
     expect(body.doing_deep_historical_index).toBe(false);
     // reactions key must be stripped from each message.
     expect("reactions" in body.messages[0][0]).toBe(false);
@@ -205,19 +222,30 @@ describe("guild message search", () => {
     const { app, store } = createDiscordTestApp();
     const { ds, guild, textChannel, developer } = ids(store);
     for (let i = 0; i < 30; i++) {
-      createMessage(ds, { channelSnowflake: textChannel, guildSnowflake: guild, authorSnowflake: developer, content: `paged-msg-${i}` });
+      createMessage(ds, {
+        channelSnowflake: textChannel,
+        guildSnowflake: guild,
+        authorSnowflake: developer,
+        content: `paged-msg-${i}`,
+      });
     }
     // Default limit is 25.
-    const res1 = await app.request(api(`/guilds/${guild}/messages/search?content=paged-msg`), { headers: botHeaders() });
+    const res1 = await app.request(api(`/guilds/${guild}/messages/search?content=paged-msg`), {
+      headers: botHeaders(),
+    });
     const body1 = await json<{ messages: unknown[]; total_results: number }>(res1);
     expect(body1.messages.length).toBe(25);
     expect(body1.total_results).toBe(30);
     // Explicit limit capped at 25.
-    const res2 = await app.request(api(`/guilds/${guild}/messages/search?content=paged-msg&limit=10`), { headers: botHeaders() });
+    const res2 = await app.request(api(`/guilds/${guild}/messages/search?content=paged-msg&limit=10`), {
+      headers: botHeaders(),
+    });
     const body2 = await json<{ messages: unknown[] }>(res2);
     expect(body2.messages.length).toBe(10);
     // Offset skips results.
-    const res3 = await app.request(api(`/guilds/${guild}/messages/search?content=paged-msg&offset=25`), { headers: botHeaders() });
+    const res3 = await app.request(api(`/guilds/${guild}/messages/search?content=paged-msg&offset=25`), {
+      headers: botHeaders(),
+    });
     const body3 = await json<{ messages: unknown[] }>(res3);
     expect(body3.messages.length).toBe(5);
   });
@@ -412,15 +440,28 @@ describe("channel.mdx — CHANNEL_PINS_UPDATE last_pin_timestamp (B6 conformance
     const guild = ds.guilds.all()[0]!.snowflake;
     const author = ds.users.findOneBy("username", "developer")!.snowflake;
     // Pin two messages.
-    const msg1 = createMessage(ds, { channelSnowflake: textChannel, guildSnowflake: guild, authorSnowflake: author, content: "first" });
-    const msg2 = createMessage(ds, { channelSnowflake: textChannel, guildSnowflake: guild, authorSnowflake: author, content: "second" });
+    const msg1 = createMessage(ds, {
+      channelSnowflake: textChannel,
+      guildSnowflake: guild,
+      authorSnowflake: author,
+      content: "first",
+    });
+    const msg2 = createMessage(ds, {
+      channelSnowflake: textChannel,
+      guildSnowflake: guild,
+      authorSnowflake: author,
+      content: "second",
+    });
     await app.request(api(`/channels/${textChannel}/pins/${msg1.snowflake}`), { method: "PUT", headers: botHeaders() });
     await app.request(api(`/channels/${textChannel}/pins/${msg2.snowflake}`), { method: "PUT", headers: botHeaders() });
 
     // Unpin only msg1; msg2 remains pinned.
     const events: Array<{ t: string; d: unknown }> = [];
     const unsub = getDiscordRuntime(store).bus.subscribe((e) => events.push(e));
-    await app.request(api(`/channels/${textChannel}/pins/${msg1.snowflake}`), { method: "DELETE", headers: botHeaders() });
+    await app.request(api(`/channels/${textChannel}/pins/${msg1.snowflake}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     unsub();
 
     const pinsUpdate = events.find((e) => e.t === "CHANNEL_PINS_UPDATE");

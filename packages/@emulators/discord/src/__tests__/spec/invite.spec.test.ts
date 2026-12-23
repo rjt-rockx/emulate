@@ -282,7 +282,10 @@ describe("invite.mdx — Get Invite", () => {
     const { app, store } = createDiscordTestApp();
     const { textChannel } = ids(store);
     const created = await createInvite(app, textChannel);
-    const inv = (await (await app.request(api(`/invites/${created.code}?with_counts=true`))).json()) as Record<string, unknown>;
+    const inv = (await (await app.request(api(`/invites/${created.code}?with_counts=true`))).json()) as Record<
+      string,
+      unknown
+    >;
     expect(typeof inv.approximate_member_count).toBe("number");
     expect(typeof inv.approximate_presence_count).toBe("number");
   });

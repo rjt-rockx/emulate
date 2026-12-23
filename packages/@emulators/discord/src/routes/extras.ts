@@ -2,7 +2,23 @@ import { randomBytes } from "node:crypto";
 import type { Context, AppEnv } from "@emulators/core";
 import type { DiscordRouteContext } from "../context.js";
 import { getDiscordStore, type DiscordStore } from "../store.js";
-import { notFound, unknownChannel, unknownBan, unknownInvite, invalidFormBody, discordError, toAPIUser, toAPIMessage, toAPIScheduledEvent, recordAudit, AuditLogEvent, auditReason, requireBot, requireGuild, requireMessage } from "../helpers.js";
+import {
+  notFound,
+  unknownChannel,
+  unknownBan,
+  unknownInvite,
+  invalidFormBody,
+  discordError,
+  toAPIUser,
+  toAPIMessage,
+  toAPIScheduledEvent,
+  recordAudit,
+  AuditLogEvent,
+  auditReason,
+  requireBot,
+  requireGuild,
+  requireMessage,
+} from "../helpers.js";
 import { Intents } from "../gateway/intents.js";
 import type { APIBan, APIInvite } from "discord-api-types/v10";
 import type { DiscordBan, DiscordInvite } from "../entities.js";
@@ -89,7 +105,9 @@ function toAPIInvite(inv: DiscordInvite, ds: DiscordStore, opts: InviteSerialize
           name: targetApp.name,
           description: targetApp.description,
           icon: targetApp.icon,
-          bot: targetApp.bot_user_snowflake ? toAPIUser(ds.users.findOneBy("snowflake", targetApp.bot_user_snowflake)!) : undefined,
+          bot: targetApp.bot_user_snowflake
+            ? toAPIUser(ds.users.findOneBy("snowflake", targetApp.bot_user_snowflake)!)
+            : undefined,
         };
       }
     }
@@ -115,7 +133,9 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
 
   // ----- Pins -----
   app.get("/api/v:version/channels/:channelId/pins", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const pinned = ds.messages
       .findBy("channel_snowflake", c.req.param("channelId"))
       .filter((m) => m.pinned)
@@ -124,10 +144,13 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
   });
 
   const setPinned = (c: Context<AppEnv>, pinned: boolean) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const channelId = c.req.param("channelId");
     const messageId = c.req.param("messageId");
-    const message = requireMessage(c, ds, channelId, messageId); if (message instanceof Response) return message;
+    const message = requireMessage(c, ds, channelId, messageId);
+    if (message instanceof Response) return message;
     ds.messages.update(message.id, { pinned });
     // B6: Derive last_pin_timestamp from the newest remaining pinned message (null when none remain).
     const currentPins = ds.messages.findBy("channel_snowflake", channelId).filter((m) => m.pinned);
@@ -137,7 +160,11 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
       t: "CHANNEL_PINS_UPDATE",
       guildId: message.guild_snowflake,
       requiredIntents: Intents.Guilds,
-      d: { guild_id: message.guild_snowflake ?? undefined, channel_id: channelId, last_pin_timestamp: lastPinTimestamp },
+      d: {
+        guild_id: message.guild_snowflake ?? undefined,
+        channel_id: channelId,
+        last_pin_timestamp: lastPinTimestamp,
+      },
     });
     if (message.guild_snowflake) {
       recordAudit(ds, bus, {
@@ -156,14 +183,17 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
 
   // ----- Bans -----
   app.get("/api/v:version/guilds/:guildId/bans", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
     const before = c.req.query("before");
     const after = c.req.query("after");
     const limitRaw = c.req.query("limit");
     // B1: limit=0 must return 0 bans; `|| 1000` falsily converts 0 to 1000.
     const limit = limitRaw !== undefined ? Math.min(Math.max(Number(limitRaw), 0), 1000) : 1000;
-    let bans = ds.bans.findBy("guild_snowflake", guildId)
+    let bans = ds.bans
+      .findBy("guild_snowflake", guildId)
       .slice()
       .sort((a: DiscordBan, b: DiscordBan) => (BigInt(a.user_snowflake) < BigInt(b.user_snowflake) ? -1 : 1));
     // Per API docs: when both before and after are provided, only before is respected.
@@ -177,7 +207,9 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/guilds/:guildId/bans/:userId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const ban = ds.bans
       .findBy("guild_snowflake", c.req.param("guildId"))
       .find((b) => b.user_snowflake === c.req.param("userId"));
@@ -186,13 +218,19 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.put("/api/v:version/guilds/:guildId/bans/:userId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const userId = c.req.param("userId");
     const guild = ds.guilds.findOneBy("snowflake", guildId);
     const user = ds.users.findOneBy("snowflake", userId);
     if (!guild || !user) return notFound(c);
-    const body = (await c.req.json().catch(() => ({}))) as { reason?: string; delete_message_seconds?: number; delete_message_days?: number };
+    const body = (await c.req.json().catch(() => ({}))) as {
+      reason?: string;
+      delete_message_seconds?: number;
+      delete_message_days?: number;
+    };
     const reason = auditReason(c) ?? body.reason ?? null;
     if (!ds.bans.findBy("guild_snowflake", guildId).some((b) => b.user_snowflake === userId)) {
       ds.bans.insert({ guild_snowflake: guildId, user_snowflake: userId, reason });
@@ -227,7 +265,9 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/guilds/:guildId/bans/:userId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const userId = c.req.param("userId");
     const ban = ds.bans.findBy("guild_snowflake", guildId).find((b) => b.user_snowflake === userId);
@@ -252,10 +292,17 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
 
   // Bulk ban up to 200 users at once.
   app.post("/api/v:version/guilds/:guildId/bulk-ban", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
-    const body = (await c.req.json().catch(() => ({}))) as { user_ids?: string[]; reason?: string; delete_message_seconds?: number };
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
+    const body = (await c.req.json().catch(() => ({}))) as {
+      user_ids?: string[];
+      reason?: string;
+      delete_message_seconds?: number;
+    };
     const reason = auditReason(c) ?? body.reason ?? null;
     const userIds = Array.isArray(body.user_ids) ? body.user_ids.slice(0, 200) : [];
     const banned: string[] = [];
@@ -273,9 +320,19 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
       if (member) {
         ds.members.delete(member.id);
         ds.guilds.update(guild.id, { member_snowflakes: guild.member_snowflakes.filter((s) => s !== userId) });
-        bus.publish({ t: "GUILD_MEMBER_REMOVE", guildId, requiredIntents: Intents.GuildMembers, d: { guild_id: guildId, user: toAPIUser(user) } });
+        bus.publish({
+          t: "GUILD_MEMBER_REMOVE",
+          guildId,
+          requiredIntents: Intents.GuildMembers,
+          d: { guild_id: guildId, user: toAPIUser(user) },
+        });
       }
-      bus.publish({ t: "GUILD_BAN_ADD", guildId, requiredIntents: Intents.GuildModeration, d: { guild_id: guildId, user: toAPIUser(user) } });
+      bus.publish({
+        t: "GUILD_BAN_ADD",
+        guildId,
+        requiredIntents: Intents.GuildModeration,
+        d: { guild_id: guildId, user: toAPIUser(user) },
+      });
       recordAudit(ds, bus, {
         guildSnowflake: guildId,
         actionType: AuditLogEvent.MemberBanAdd,
@@ -292,7 +349,9 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
 
   // ----- Invites -----
   app.post("/api/v:version/channels/:channelId/invites", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const channel = ds.channels.findOneBy("snowflake", c.req.param("channelId"));
     if (!channel) return unknownChannel(c);
     const body = (await c.req.json().catch(() => ({}))) as {
@@ -331,15 +390,17 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
 
     // Unless `unique` is set, reuse an existing equivalent invite on this channel (Discord behavior).
     if (!body.unique) {
-      const existing = ds.invites.findBy("channel_snowflake", channel.snowflake).find(
-        (i) =>
-          i.max_age === maxAge &&
-          i.max_uses === maxUses &&
-          i.temporary === (body.temporary ?? false) &&
-          (i.target_type ?? null) === targetType &&
-          (i.target_user_snowflake ?? null) === (body.target_user_id ?? null) &&
-          (i.target_application_snowflake ?? null) === (body.target_application_id ?? null),
-      );
+      const existing = ds.invites
+        .findBy("channel_snowflake", channel.snowflake)
+        .find(
+          (i) =>
+            i.max_age === maxAge &&
+            i.max_uses === maxUses &&
+            i.temporary === (body.temporary ?? false) &&
+            (i.target_type ?? null) === targetType &&
+            (i.target_user_snowflake ?? null) === (body.target_user_id ?? null) &&
+            (i.target_application_snowflake ?? null) === (body.target_application_id ?? null),
+        );
       if (existing) return c.json(toAPIInvite(existing, ds), 200);
     }
 
@@ -409,12 +470,16 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/channels/:channelId/invites", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     return c.json(ds.invites.findBy("channel_snowflake", c.req.param("channelId")).map((i) => toAPIInvite(i, ds)));
   });
 
   app.get("/api/v:version/guilds/:guildId/invites", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     return c.json(ds.invites.findBy("guild_snowflake", c.req.param("guildId")).map((i) => toAPIInvite(i, ds)));
   });
 
@@ -428,7 +493,9 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/invites/:code", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const invite = ds.invites.findOneBy("code", c.req.param("code"));
     if (!invite) return unknownInvite(c);
     const payload = toAPIInvite(invite, ds);

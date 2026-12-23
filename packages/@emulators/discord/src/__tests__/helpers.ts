@@ -1,4 +1,4 @@
-import { Hono, Store, WebhookDispatcher, serve, type AppEnv } from "@emulators/core";
+import { Hono, Store, WebhookDispatcher, createServer, serve, type AppEnv } from "@emulators/core";
 import type { AddressInfo } from "node:net";
 import { discordPlugin } from "../index.js";
 import { seedFromConfig, type DiscordSeedConfig } from "../seed.js";
@@ -83,18 +83,19 @@ export interface RunningDiscordEmulator {
  * attached. Use for gateway / discord.js integration tests.
  */
 export async function startDiscordTestEmulator(seed?: DiscordSeedConfig): Promise<RunningDiscordEmulator> {
-  const store = new Store();
-  const webhooks = new WebhookDispatcher();
-  const app = new Hono<AppEnv>();
-  const server = serve({ fetch: app.fetch, port: 0 });
+  const server = serve({
+    fetch: (request) => core.app.fetch(request),
+    port: 0,
+    upgrade: (request, socket, head) => core.upgrade(request, socket, head),
+  });
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const port = (server.address() as AddressInfo).port;
   const baseUrl = `http://localhost:${port}`;
 
-  discordPlugin.register(app, store, webhooks, baseUrl);
+  const core = createServer(discordPlugin, { port, baseUrl });
+  const { store, webhooks } = core;
   discordPlugin.seed?.(store, baseUrl);
   if (seed) seedFromConfig(store, baseUrl, seed);
-  const dispose = discordPlugin.attach?.(server, store, baseUrl);
 
   return {
     baseUrl,
@@ -102,7 +103,7 @@ export async function startDiscordTestEmulator(seed?: DiscordSeedConfig): Promis
     store,
     webhooks,
     async close() {
-      await dispose?.();
+      await discordPlugin.close?.(store);
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };

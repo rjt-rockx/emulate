@@ -106,7 +106,9 @@ describe("subscription.mdx — Subscription Statuses", () => {
       i++;
     }
     // [Sub-1] user_id is required for bot-token callers.
-    const res = await app.request(api(`/skus/${SKU_ID}/subscriptions?user_id=user_status_all`), { headers: botHeaders() });
+    const res = await app.request(api(`/skus/${SKU_ID}/subscriptions?user_id=user_status_all`), {
+      headers: botHeaders(),
+    });
     const body = await json<Array<Record<string, unknown>>>(res);
     const seen = new Set(body.map((s) => s.status));
     expect(seen.has(0)).toBe(true);
@@ -155,7 +157,11 @@ describe("subscription.mdx — List SKU Subscriptions", () => {
     const { app, store } = createDiscordTestApp();
     // Seed two subscriptions for the same user so pagination can be tested with user_id.
     seedSub(store, { snowflake: "1280000000000000001", user_snowflake: "user_pag" });
-    seedSub(store, { snowflake: "1280000000000000002", user_snowflake: "user_pag", sku_snowflakes: [SKU_ID, "other_sku"] });
+    seedSub(store, {
+      snowflake: "1280000000000000002",
+      user_snowflake: "user_pag",
+      sku_snowflakes: [SKU_ID, "other_sku"],
+    });
     // [Sub-1] user_id is required.
     const before = await app.request(api(`/skus/${SKU_ID}/subscriptions?user_id=user_pag&before=1280000000000000002`), {
       headers: botHeaders(),
@@ -177,7 +183,9 @@ describe("subscription.mdx — List SKU Subscriptions", () => {
     // [Sub-1] user_id is required; user_sub_1 has two subs matching SKU_ID (001 and via seedMany).
     // Seed an extra one so limit=1 actually truncates.
     seedSub(store, { snowflake: "1280000000000000004", user_snowflake: "user_sub_1" });
-    const res = await app.request(api(`/skus/${SKU_ID}/subscriptions?user_id=user_sub_1&limit=1`), { headers: botHeaders() });
+    const res = await app.request(api(`/skus/${SKU_ID}/subscriptions?user_id=user_sub_1&limit=1`), {
+      headers: botHeaders(),
+    });
     const body = await json<unknown[]>(res);
     expect(body.length).toBe(1);
   });
@@ -186,7 +194,9 @@ describe("subscription.mdx — List SKU Subscriptions", () => {
     const { app, store } = createDiscordTestApp();
     seedMany(store);
     // [Sub-1] user_id is required.
-    const res = await app.request(api("/skus/999999999999999999/subscriptions?user_id=user_sub_1"), { headers: botHeaders() });
+    const res = await app.request(api("/skus/999999999999999999/subscriptions?user_id=user_sub_1"), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual([]);
   });

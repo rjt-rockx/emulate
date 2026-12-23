@@ -12,12 +12,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { createDiscordTestApp, api, botHeaders, json, seededIds } from "../helpers.js";
-import {
-  MembershipState,
-  TeamMemberRole,
-  APP_TEAM_KEY,
-  type TeamData,
-} from "../../routes/applicationManagement.js";
+import { MembershipState, TeamMemberRole, APP_TEAM_KEY, type TeamData } from "../../routes/applicationManagement.js";
 
 // Enum value assertions (doc-driven constants)
 
@@ -296,7 +291,12 @@ describe("teams.mdx — Team Member Object shape", () => {
     store.setData<TeamData>(
       APP_TEAM_KEY(snowflake),
       teamWithMember({
-        user: { id: "511972282709709995", username: "Mr Owner", discriminator: "0001", avatar: "d9e261cd35999608eb7e3de1fae3688b" },
+        user: {
+          id: "511972282709709995",
+          username: "Mr Owner",
+          discriminator: "0001",
+          avatar: "d9e261cd35999608eb7e3de1fae3688b",
+        },
       }),
     );
 

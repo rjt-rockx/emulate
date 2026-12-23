@@ -1,4 +1,5 @@
 import type { Context, RouteContext } from "@emulators/core";
+import { dispatchSlackEvent, resolveSlackEventTeamId } from "../events.js";
 import type {
   SlackChannel,
   SlackFile,
@@ -10,13 +11,16 @@ import type {
 } from "../entities.js";
 import { getSlackStore } from "../store.js";
 import {
+  findSlackThreadParent,
   formatSlackFile,
   formatSlackMessage,
   generateSlackId,
   generateTs,
+  normalizeSlackMessageText,
   parseSlackBody,
   requireSlackScopes,
   slackError,
+  slackMessageTextResponseMetadata,
   slackOk,
 } from "../helpers.js";
 
@@ -145,7 +149,7 @@ export function filesRoutes(ctx: RouteContext): void {
     const body = await parseSlackBody(c);
     const filename = typeof body.filename === "string" ? body.filename.trim() : "";
     const length = Number(body.length);
-    const altTxt = typeof body.alt_text === "string" ? body.alt_text : undefined;
+    const altTxt = typeof body.alt_txt === "string" ? body.alt_txt : undefined;
     const snippetType = typeof body.snippet_type === "string" ? body.snippet_type : undefined;
 
     if (!filename || !Number.isFinite(length) || length < 0) return slackError(c, "invalid_arguments");
@@ -199,7 +203,9 @@ export function filesRoutes(ctx: RouteContext): void {
     }
 
     const authUserId = getAuthUserId(authUser);
-    const initialComment = typeof body.initial_comment === "string" ? body.initial_comment : "";
+    const initialCommentText = typeof body.initial_comment === "string" ? body.initial_comment : "";
+    const normalizedInitialComment = normalizeSlackMessageText(initialCommentText);
+    const initialComment = normalizedInitialComment.text;
     const threadTs = typeof body.thread_ts === "string" ? body.thread_ts : undefined;
     const blocks = initialComment ? undefined : parseBlocks(body.blocks);
     if (!initialComment && body.blocks !== undefined && blocks === undefined) return slackError(c, "invalid_blocks");
@@ -250,24 +256,30 @@ export function filesRoutes(ctx: RouteContext): void {
         }),
       );
       ss().fileUploadSessions.update(session.id, { completed: true });
-      await dispatchFileEvent(webhooks, "file_created", file);
+      await dispatchFileEvent(store, webhooks, "file_created", file, resolveSlackEventTeamId(c, store, file.team_id));
       completedFiles.push(file);
     }
 
     const sharedFiles = targets.length > 0 ? await shareFiles(targets, completedFiles) : completedFiles;
-    return slackOk(c, { files: sharedFiles.map((file) => formatSlackFileForAuth(file, authUser)) });
+    return slackOk(c, {
+      files: sharedFiles.map((file) => formatSlackFileForAuth(file, authUser)),
+      ...slackMessageTextResponseMetadata(normalizedInitialComment),
+    });
 
     async function shareFiles(channels: SlackChannel[], files: SlackFile[]) {
       const updatedFiles = [...files];
       for (const channel of channels) {
+        const ts = generateTs();
+        const parent = findSlackThreadParent(store, channel.channel_id, threadTs, ts);
         const msg = ss().messages.insert({
-          ts: generateTs(),
+          ts,
           channel_id: channel.channel_id,
           user: authUserId,
           text: initialComment,
           type: "message" as const,
           subtype: "file_share",
           thread_ts: threadTs,
+          ...(parent?.user ? { parent_user_id: parent.user } : {}),
           blocks,
           files: updatedFiles,
           upload: true,
@@ -282,24 +294,25 @@ export function filesRoutes(ctx: RouteContext): void {
         for (const file of updatedFiles) {
           const shared = updateFileShare(file, channel, msg, authUserId);
           messageFiles.push(shared);
-          await dispatchFileEvent(webhooks, "file_shared", shared, { channel_id: channel.channel_id });
+          await dispatchFileEvent(
+            store,
+            webhooks,
+            "file_shared",
+            shared,
+            resolveSlackEventTeamId(c, store, shared.team_id),
+            {
+              channel_id: channel.channel_id,
+            },
+          );
         }
 
         const updatedMessage = ss().messages.update(msg.id, { files: messageFiles })!;
-        await webhooks.dispatch(
-          "message",
-          undefined,
-          {
-            type: "event_callback",
-            event: {
-              ...formatSlackMessage(updatedMessage),
-              type: "message",
-              subtype: "file_share",
-              channel: channel.channel_id,
-            },
-          },
-          "slack",
-        );
+        await dispatchSlackEvent(store, webhooks, resolveSlackEventTeamId(c, store, channel.team_id), {
+          ...formatSlackMessage(updatedMessage),
+          type: "message",
+          subtype: "file_share",
+          channel: channel.channel_id,
+        });
 
         for (const shared of messageFiles) {
           const index = updatedFiles.findIndex((file) => file.file_id === shared.file_id);
@@ -383,13 +396,11 @@ export function filesRoutes(ctx: RouteContext): void {
     if (!canAccessFile(file, authUser)) return c.text("file_not_found", 404);
 
     const data = Buffer.from(file.content_base64 ?? "", "base64");
-    return new Response(data, {
-      status: 200,
-      headers: {
-        "Content-Type": file.mimetype,
-        ...(c.req.query("download") ? { "Content-Disposition": `attachment; filename="${file.name}"` } : {}),
-      },
-    });
+    return c.file(
+      data,
+      file.mimetype,
+      c.req.query("download") ? { "Content-Disposition": `attachment; filename="${file.name}"` } : undefined,
+    );
   });
 
   app.post("/api/files.delete", async (c) => {
@@ -406,7 +417,13 @@ export function filesRoutes(ctx: RouteContext): void {
 
     const deleted = ss().files.update(file.id, { deleted: true })!;
     removeFileFromMessages(deleted.file_id);
-    await dispatchFileEvent(webhooks, "file_deleted", deleted);
+    await dispatchFileEvent(
+      store,
+      webhooks,
+      "file_deleted",
+      deleted,
+      resolveSlackEventTeamId(c, store, deleted.team_id),
+    );
     return slackOk(c, {});
   });
 
@@ -693,23 +710,17 @@ function prettyTypeFor(filetype: string): string {
 }
 
 async function dispatchFileEvent(
+  store: RouteContext["store"],
   webhooks: RouteContext["webhooks"],
   type: "file_created" | "file_shared" | "file_deleted",
   file: SlackFile,
+  teamId: string,
   extra: Record<string, unknown> = {},
 ) {
-  await webhooks.dispatch(
+  await dispatchSlackEvent(store, webhooks, teamId, {
     type,
-    undefined,
-    {
-      type: "event_callback",
-      event: {
-        type,
-        file_id: file.file_id,
-        file: formatSlackFile(file),
-        ...extra,
-      },
-    },
-    "slack",
-  );
+    file_id: file.file_id,
+    file: formatSlackFile(file),
+    ...extra,
+  });
 }

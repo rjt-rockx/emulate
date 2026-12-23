@@ -44,10 +44,9 @@ describe("discord application command permissions", () => {
     const guildId = ds.guilds.findOneBy("name", "Emulate Server")!.snowflake;
     const commandId = "555";
 
-    const res = await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`),
-      { headers: botHeaders() },
-    );
+    const res = await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(404);
     const body = await json<{ code: number; message: string }>(res);
     expect(body.code).toBe(10066);
@@ -61,14 +60,11 @@ describe("discord application command permissions", () => {
     const guildId = ds.guilds.findOneBy("name", "Emulate Server")!.snowflake;
     const commandId = "555";
 
-    const res = await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`),
-      {
-        method: "PUT",
-        headers: botHeaders(),
-        body: JSON.stringify({ permissions: [] }),
-      },
-    );
+    const res = await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`), {
+      method: "PUT",
+      headers: botHeaders(),
+      body: JSON.stringify({ permissions: [] }),
+    });
     expect(res.status).toBe(403);
   });
 
@@ -80,14 +76,11 @@ describe("discord application command permissions", () => {
     const commandId = "555";
     const permissions = [{ id: "111", type: 1, permission: true }];
 
-    const res = await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`),
-      {
-        method: "PUT",
-        headers: bearerHeaders(TEST_BEARER),
-        body: JSON.stringify({ permissions }),
-      },
-    );
+    const res = await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`), {
+      method: "PUT",
+      headers: bearerHeaders(TEST_BEARER),
+      body: JSON.stringify({ permissions }),
+    });
     expect(res.status).toBe(200);
     const body = await json<{
       id: string;
@@ -109,19 +102,15 @@ describe("discord application command permissions", () => {
     const commandId = "555";
     const permissions = [{ id: "222", type: 2, permission: false }];
 
-    await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`),
-      {
-        method: "PUT",
-        headers: bearerHeaders(TEST_BEARER),
-        body: JSON.stringify({ permissions }),
-      },
-    );
+    await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`), {
+      method: "PUT",
+      headers: bearerHeaders(TEST_BEARER),
+      body: JSON.stringify({ permissions }),
+    });
 
-    const res = await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`),
-      { headers: botHeaders() },
-    );
+    const res = await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     const body = await json<{
       id: string;
@@ -139,19 +128,15 @@ describe("discord application command permissions", () => {
     const commandId = "555";
     const permissions = [{ id: "333", type: 3, permission: true }];
 
-    await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`),
-      {
-        method: "PUT",
-        headers: bearerHeaders(TEST_BEARER),
-        body: JSON.stringify({ permissions }),
-      },
-    );
+    await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`), {
+      method: "PUT",
+      headers: bearerHeaders(TEST_BEARER),
+      body: JSON.stringify({ permissions }),
+    });
 
-    const res = await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/permissions`),
-      { headers: botHeaders() },
-    );
+    const res = await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/permissions`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     const list = await json<Array<{ id: string; permissions: unknown[] }>>(res);
     expect(Array.isArray(list)).toBe(true);
@@ -173,29 +158,22 @@ describe("discord application command permissions", () => {
       { id: "222", type: 2, permission: true },
     ];
 
-    await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`),
-      {
-        method: "PUT",
-        headers: bearerHeaders(TEST_BEARER),
-        body: JSON.stringify({ permissions: firstPerms }),
-      },
-    );
+    await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`), {
+      method: "PUT",
+      headers: bearerHeaders(TEST_BEARER),
+      body: JSON.stringify({ permissions: firstPerms }),
+    });
 
-    await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`),
-      {
-        method: "PUT",
-        headers: bearerHeaders(TEST_BEARER),
-        body: JSON.stringify({ permissions: secondPerms }),
-      },
-    );
+    await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/${commandId}/permissions`), {
+      method: "PUT",
+      headers: bearerHeaders(TEST_BEARER),
+      body: JSON.stringify({ permissions: secondPerms }),
+    });
 
     // Guild-wide list should have exactly one row for this commandId
-    const listRes = await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/permissions`),
-      { headers: botHeaders() },
-    );
+    const listRes = await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/permissions`), {
+      headers: botHeaders(),
+    });
     const list = await json<Array<{ id: string; permissions: unknown[] }>>(listRes);
     const entries = list.filter((x) => x.id === commandId);
     expect(entries).toHaveLength(1);
@@ -217,9 +195,7 @@ describe("discord application command permissions", () => {
     const appId = ds.applications.all()[0].snowflake;
     const guildId = ds.guilds.findOneBy("name", "Emulate Server")!.snowflake;
 
-    const res = await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/permissions`),
-    );
+    const res = await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/permissions`));
     expect(res.status).toBe(401);
   });
 
@@ -229,9 +205,7 @@ describe("discord application command permissions", () => {
     const appId = ds.applications.all()[0].snowflake;
     const guildId = ds.guilds.findOneBy("name", "Emulate Server")!.snowflake;
 
-    const res = await app.request(
-      api(`/applications/${appId}/guilds/${guildId}/commands/555/permissions`),
-    );
+    const res = await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/555/permissions`));
     expect(res.status).toBe(401);
   });
 
@@ -253,7 +227,11 @@ describe("discord application command permissions", () => {
     const body = await json<Array<{ id: string }>>(res);
     expect(body.map((r) => r.id).sort()).toEqual(["111", "222"]);
 
-    const list = await json<Array<{ id: string }>>(await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/permissions`), { headers: botHeaders() }));
+    const list = await json<Array<{ id: string }>>(
+      await app.request(api(`/applications/${appId}/guilds/${guildId}/commands/permissions`), {
+        headers: botHeaders(),
+      }),
+    );
     expect(list.length).toBe(2);
   });
 });

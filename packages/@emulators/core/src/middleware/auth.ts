@@ -1,11 +1,14 @@
 import type { Context, Next } from "../http.js";
-import { jwtVerify, importPKCS8 } from "jose";
+import { ApiError, unauthorized } from "./error-handler.js";
+import { createPublicKey } from "crypto";
+import { jwtVerify } from "jose";
 import { debug } from "../debug.js";
 
 export interface AuthUser {
   login: string;
   id: number;
   scopes: string[];
+  installation?: AuthInstallation;
 }
 
 export interface AuthApp {
@@ -17,6 +20,8 @@ export interface AuthApp {
 export interface AuthInstallation {
   installationId: number;
   appId: number;
+  accountId: number;
+  accountType: "User" | "Organization";
   permissions: Record<string, string>;
   repositoryIds: number[];
   repositorySelection: "all" | "selected";
@@ -29,6 +34,7 @@ export interface TokenEntry {
   login: string;
   id: number;
   scopes: string[];
+  installation?: AuthInstallation;
 }
 
 export function serializeTokenMap(tokenMap: TokenMap): TokenEntry[] {
@@ -37,13 +43,19 @@ export function serializeTokenMap(tokenMap: TokenMap): TokenEntry[] {
     login: user.login,
     id: user.id,
     scopes: user.scopes,
+    ...(user.installation ? { installation: user.installation } : {}),
   }));
 }
 
 export function restoreTokenMap(tokenMap: TokenMap, tokens: TokenEntry[]): void {
   tokenMap.clear();
   for (const t of tokens) {
-    tokenMap.set(t.token, { login: t.login, id: t.id, scopes: t.scopes });
+    tokenMap.set(t.token, {
+      login: t.login,
+      id: t.id,
+      scopes: t.scopes,
+      ...(t.installation ? { installation: t.installation } : {}),
+    });
   }
 }
 
@@ -67,12 +79,24 @@ export interface AuthFallback {
   scopes: string[];
 }
 
-export function authMiddleware(tokens: TokenMap, appKeyResolver?: AppKeyResolver, fallbackUser?: AuthFallback) {
+/**
+ * Reads a token an API accepts somewhere other than the Authorization header, such as a form body.
+ * The shared auth middleware consults it only when the header is absent.
+ */
+export type RequestTokenReader = (c: Context) => string | undefined | Promise<string | undefined>;
+
+export function authMiddleware(
+  tokens: TokenMap,
+  appKeyResolver?: AppKeyResolver,
+  fallbackUser?: AuthFallback,
+  readRequestToken?: RequestTokenReader,
+) {
   return async (c: Context, next: Next) => {
     const authHeader = c.req.header("Authorization");
-    if (authHeader) {
-      const token = authHeader.replace(/^(Bearer|token)\s+/i, "").trim();
-
+    const token = authHeader
+      ? authHeader.replace(/^(Bearer|token)\s+/i, "").trim()
+      : ((await readRequestToken?.(c))?.trim() ?? "");
+    if (token) {
       if (token.startsWith("eyJ") && appKeyResolver) {
         try {
           const [, payloadB64] = token.split(".");
@@ -82,8 +106,8 @@ export function authMiddleware(tokens: TokenMap, appKeyResolver?: AppKeyResolver
           if (typeof appId === "number" && !isNaN(appId)) {
             const appInfo = appKeyResolver(appId);
             if (appInfo) {
-              const key = await importPKCS8(appInfo.privateKey, "RS256");
-              await jwtVerify(token, key, { algorithms: ["RS256"] });
+              const publicKey = createPublicKey(appInfo.privateKey);
+              await jwtVerify(token, publicKey, { algorithms: ["RS256"] });
               c.set("authApp", {
                 appId,
                 slug: appInfo.slug,
@@ -111,34 +135,18 @@ export function authMiddleware(tokens: TokenMap, appKeyResolver?: AppKeyResolver
   };
 }
 
+/** Throws a 401 to the app error handler when the request has no authenticated user. */
 export function requireAuth() {
   return async (c: Context, next: Next) => {
-    if (!c.get("authUser")) {
-      const docsUrl = (c.get("docsUrl") as string | undefined) ?? "https://emulate.dev";
-      return c.json(
-        {
-          message: "Requires authentication",
-          documentation_url: docsUrl,
-        },
-        401,
-      );
-    }
+    if (!c.get("authUser")) throw unauthorized();
     await next();
   };
 }
 
+/** Throws a 401 to the app error handler when the request has no verified GitHub App JWT. */
 export function requireAppAuth() {
   return async (c: Context, next: Next) => {
-    if (!c.get("authApp")) {
-      const docsUrl = (c.get("docsUrl") as string | undefined) ?? "https://emulate.dev";
-      return c.json(
-        {
-          message: "A JSON web token could not be decoded",
-          documentation_url: docsUrl,
-        },
-        401,
-      );
-    }
+    if (!c.get("authApp")) throw new ApiError(401, "A JSON web token could not be decoded");
     await next();
   };
 }

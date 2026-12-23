@@ -102,7 +102,8 @@ export const unknownInvite = (c: Context<AppEnv>): Response => discordError(c, 4
 export const unknownEmoji = (c: Context<AppEnv>): Response => discordError(c, 404, "Unknown Emoji", 10014);
 export const unknownWebhook = (c: Context<AppEnv>): Response => discordError(c, 404, "Unknown Webhook", 10015);
 export const unknownIntegration = (c: Context<AppEnv>): Response => discordError(c, 404, "Unknown Integration", 10063);
-export const unknownStageInstance = (c: Context<AppEnv>): Response => discordError(c, 404, "Unknown Stage Instance", 10067);
+export const unknownStageInstance = (c: Context<AppEnv>): Response =>
+  discordError(c, 404, "Unknown Stage Instance", 10067);
 export const unknownSku = (c: Context<AppEnv>): Response => discordError(c, 404, "Unknown SKU", 10027);
 export const unknownEntitlement = (c: Context<AppEnv>): Response => discordError(c, 404, "Unknown Entitlement", 10029);
 export const unknownScheduledEvent = (c: Context<AppEnv>): Response =>
@@ -175,7 +176,11 @@ export interface ParsedMessageBody {
  * turned into a synthesized attachment object (the emulator does not persist the bytes, but
  * surfaces a faithful attachment object so clients that send files get a real attachment back).
  */
-export async function parseMessageBody(c: Context<AppEnv>, baseUrl: string, channelId: string): Promise<ParsedMessageBody> {
+export async function parseMessageBody(
+  c: Context<AppEnv>,
+  baseUrl: string,
+  channelId: string,
+): Promise<ParsedMessageBody> {
   const contentType = c.req.header("content-type") ?? "";
   if (!contentType.includes("multipart/form-data")) {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -301,10 +306,13 @@ export async function readBody<T extends object = Record<string, unknown>>(c: Co
 }
 
 /** Resolve a guild member by (guild, user) — the composite lookup the store cannot index. */
-export function getGuildMember(ds: DiscordStore, guildSnowflake: string, userSnowflake: string): DiscordGuildMember | undefined {
+export function getGuildMember(
+  ds: DiscordStore,
+  guildSnowflake: string,
+  userSnowflake: string,
+): DiscordGuildMember | undefined {
   return ds.members.findBy("guild_snowflake", guildSnowflake).find((m) => m.user_snowflake === userSnowflake);
 }
-
 
 export interface Pagination {
   limit: number;
@@ -315,7 +323,8 @@ export interface Pagination {
 /** Parse the standard before/after/limit query params with a clamped limit (documented ranges start at 1). */
 export function parsePagination(c: Context<AppEnv>, opts: { defaultLimit: number; maxLimit: number }): Pagination {
   const raw = c.req.query("limit");
-  const limit = raw !== undefined ? Math.max(1, Math.min(opts.maxLimit, Number(raw) || opts.defaultLimit)) : opts.defaultLimit;
+  const limit =
+    raw !== undefined ? Math.max(1, Math.min(opts.maxLimit, Number(raw) || opts.defaultLimit)) : opts.defaultLimit;
   return { limit, before: c.req.query("before"), after: c.req.query("after") };
 }
 
@@ -348,7 +357,12 @@ export function requireChannel(c: Context<AppEnv>, ds: DiscordStore, id: string)
 }
 
 /** Load a message in a specific channel or return the canonical 10008 Response. */
-export function requireMessage(c: Context<AppEnv>, ds: DiscordStore, channelId: string, id: string): DiscordMessage | Response {
+export function requireMessage(
+  c: Context<AppEnv>,
+  ds: DiscordStore,
+  channelId: string,
+  id: string,
+): DiscordMessage | Response {
   const m = ds.messages.findOneBy("snowflake", id);
   return m && m.channel_snowflake === channelId ? m : unknownMessage(c);
 }
@@ -956,13 +970,11 @@ export function toAPIGuild(g: DiscordGuild, ds: DiscordStore, opts: GuildSeriali
     base.joined_at = g.created_at;
     // discord.js hydrates these caches from GUILD_CREATE; populate them from current state.
     base.threads = allChannels.filter((c) => isThreadType(c.type)).map((c) => toAPIChannel(c, ds));
-    base.voice_states = ds.voiceStates
-      .findBy("guild_snowflake", g.snowflake)
-      .map((v) => {
-        const state = toAPIVoiceState(v, ds);
-        delete state.guild_id; // omitted inside GUILD_CREATE
-        return state;
-      });
+    base.voice_states = ds.voiceStates.findBy("guild_snowflake", g.snowflake).map((v) => {
+      const state = toAPIVoiceState(v, ds);
+      delete state.guild_id; // omitted inside GUILD_CREATE
+      return state;
+    });
     base.presences = [];
     base.stage_instances = ds.stageInstances.findBy("guild_snowflake", g.snowflake).map(toAPIStageInstance);
     base.guild_scheduled_events = ds.scheduledEvents
@@ -1007,7 +1019,8 @@ export function toAPIStageInstance(s: DiscordStageInstance): APIStageInstance {
     discoverable_disabled: s.discoverable_disabled,
     // Discord returns this as an explicit null when absent; discord-api-types
     // under-models it as optional, so cast to preserve the real wire shape.
-    guild_scheduled_event_id: (s.guild_scheduled_event_snowflake ?? null) as APIStageInstance["guild_scheduled_event_id"],
+    guild_scheduled_event_id: (s.guild_scheduled_event_snowflake ??
+      null) as APIStageInstance["guild_scheduled_event_id"],
   };
 }
 

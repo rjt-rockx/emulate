@@ -34,7 +34,9 @@ describe("channel.mdx — Channel object: types & field presence", () => {
   it("GUILD_TEXT (0) carries guild_id/position/permission_overwrites/topic/nsfw/rate_limit_per_user/last_message_id", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ids(store);
-    const ch = (await (await app.request(api(`/channels/${general.snowflake}`), { headers: botHeaders() })).json()) as Record<string, unknown>;
+    const ch = (await (
+      await app.request(api(`/channels/${general.snowflake}`), { headers: botHeaders() })
+    ).json()) as Record<string, unknown>;
     expect(ch.type).toBe(0);
     expect(typeof ch.id).toBe("string");
     expect(typeof ch.guild_id).toBe("string");
@@ -51,7 +53,9 @@ describe("channel.mdx — Channel object: types & field presence", () => {
   it("GUILD_VOICE (2) carries bitrate/user_limit/rtc_region/video_quality_mode", async () => {
     const { app, store } = createDiscordTestApp();
     const { voice } = ids(store);
-    const ch = (await (await app.request(api(`/channels/${voice.snowflake}`), { headers: botHeaders() })).json()) as Record<string, unknown>;
+    const ch = (await (
+      await app.request(api(`/channels/${voice.snowflake}`), { headers: botHeaders() })
+    ).json()) as Record<string, unknown>;
     expect(ch.type).toBe(2);
     expect(typeof ch.bitrate).toBe("number");
     expect(typeof ch.user_limit).toBe("number");
@@ -63,7 +67,9 @@ describe("channel.mdx — Channel object: types & field presence", () => {
   it("GUILD_CATEGORY (4) carries permission_overwrites/position but no thread or voice fields", async () => {
     const { app, store } = createDiscordTestApp();
     const { category } = ids(store);
-    const ch = (await (await app.request(api(`/channels/${category.snowflake}`), { headers: botHeaders() })).json()) as Record<string, unknown>;
+    const ch = (await (
+      await app.request(api(`/channels/${category.snowflake}`), { headers: botHeaders() })
+    ).json()) as Record<string, unknown>;
     expect(ch.type).toBe(4);
     expect(Array.isArray(ch.permission_overwrites)).toBe(true);
     expect(typeof ch.position).toBe("number");
@@ -126,7 +132,9 @@ describe("channel.mdx — Channel object: types & field presence", () => {
     const ds = getDiscordStore(store);
     const dm = createChannel(ds, { name: null as unknown as string, type: 1, guildSnowflake: null });
     ds.channels.update(dm.id, { recipient_snowflakes: [ids(store).developer] });
-    const ch = (await (await app.request(api(`/channels/${dm.snowflake}`), { headers: botHeaders() })).json()) as Record<string, unknown>;
+    const ch = (await (
+      await app.request(api(`/channels/${dm.snowflake}`), { headers: botHeaders() })
+    ).json()) as Record<string, unknown>;
     expect(ch.type).toBe(1);
     expect("guild_id" in ch).toBe(false);
     expect("position" in ch).toBe(false);
@@ -141,7 +149,9 @@ describe("channel.mdx — Channel object: types & field presence", () => {
     const { developer, botSnowflake } = ids(store);
     const gdm = createChannel(ds, { name: "group", type: 3, guildSnowflake: null });
     ds.channels.update(gdm.id, { recipient_snowflakes: [developer, botSnowflake], owner_snowflake: developer });
-    const ch = (await (await app.request(api(`/channels/${gdm.snowflake}`), { headers: botHeaders() })).json()) as Record<string, unknown>;
+    const ch = (await (
+      await app.request(api(`/channels/${gdm.snowflake}`), { headers: botHeaders() })
+    ).json()) as Record<string, unknown>;
     expect(ch.type).toBe(3);
     expect(ch.name).toBe("group");
     expect(ch.owner_id).toBe(developer);
@@ -236,7 +246,10 @@ describe("channel.mdx — Get Channel", () => {
         body: JSON.stringify({ name: "t", type: 11 }),
       })
     ).json()) as { id: string };
-    const ch = (await (await app.request(api(`/channels/${thread.id}`), { headers: botHeaders() })).json()) as Record<string, unknown>;
+    const ch = (await (await app.request(api(`/channels/${thread.id}`), { headers: botHeaders() })).json()) as Record<
+      string,
+      unknown
+    >;
     const member = ch.member as Record<string, unknown> | undefined;
     expect(member).toBeDefined();
     expect(member!.user_id).toBe(ids(store).botSnowflake);
@@ -496,7 +509,9 @@ describe("channel.mdx — Edit/Delete Channel Permissions", () => {
     expect(res.status).toBe(204);
     const ch = getDiscordStore(store).channels.findOneBy("snowflake", general.snowflake)!;
     expect(ch.permission_overwrites.some((o) => o.id === developer)).toBe(false);
-    const entry = getDiscordStore(store).auditLog.findBy("guild_snowflake", guild).find((e) => e.action_type === 15);
+    const entry = getDiscordStore(store)
+      .auditLog.findBy("guild_snowflake", guild)
+      .find((e) => e.action_type === 15);
     expect(entry).toBeDefined();
     expect(entry!.reason).toBe("cleanup");
   });
@@ -597,7 +612,10 @@ describe("channel.mdx — Trigger Typing Indicator", () => {
   it("returns a 204 empty response", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ids(store);
-    const res = await app.request(api(`/channels/${general.snowflake}/typing`), { method: "POST", headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general.snowflake}/typing`), {
+      method: "POST",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(204);
     expect((await res.text()).length).toBe(0);
   });
@@ -653,7 +671,9 @@ describe("channel.mdx — Pins", () => {
       headers: botHeaders(),
     });
     expect(pin.status).toBe(204);
-    const list = (await (await app.request(api(`/channels/${general.snowflake}/messages/pins`), { headers: botHeaders() })).json()) as {
+    const list = (await (
+      await app.request(api(`/channels/${general.snowflake}/messages/pins`), { headers: botHeaders() })
+    ).json()) as {
       items: Array<{ message: { id: string } }>;
     };
     expect(list.items.some((i) => i.message.id === msg.snowflake)).toBe(true);
@@ -877,7 +897,11 @@ describe("channel.mdx — Create Channel validation (50035)", () => {
     const res = await app.request(api(`/guilds/${guild}/channels`), {
       method: "POST",
       headers: botHeaders(),
-      body: JSON.stringify({ name: "forum-over", type: 15, available_tags: Array.from({ length: 21 }, (_, i) => ({ name: `t${i}` })) }),
+      body: JSON.stringify({
+        name: "forum-over",
+        type: 15,
+        available_tags: Array.from({ length: 21 }, (_, i) => ({ name: `t${i}` })),
+      }),
     });
     expect(res.status).toBe(400);
     expect((await json<{ code: number }>(res)).code).toBe(50035);
@@ -954,8 +978,13 @@ describe("channel.mdx — Pins response shape", () => {
       authorSnowflake: botSnowflake,
       content: "pin me 2",
     });
-    await app.request(api(`/channels/${general.snowflake}/messages/pins/${msg.snowflake}`), { method: "PUT", headers: botHeaders() });
-    const body = (await (await app.request(api(`/channels/${general.snowflake}/messages/pins`), { headers: botHeaders() })).json()) as {
+    await app.request(api(`/channels/${general.snowflake}/messages/pins/${msg.snowflake}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
+    const body = (await (
+      await app.request(api(`/channels/${general.snowflake}/messages/pins`), { headers: botHeaders() })
+    ).json()) as {
       items: Array<{ pinned_at: string; message: { id: string; content: string } }>;
       has_more: boolean;
     };
@@ -993,7 +1022,10 @@ describe("channel.mdx — Pins response shape", () => {
       authorSnowflake: botSnowflake,
       content: "unpin me",
     });
-    await app.request(api(`/channels/${general.snowflake}/messages/pins/${msg.snowflake}`), { method: "PUT", headers: botHeaders() });
+    await app.request(api(`/channels/${general.snowflake}/messages/pins/${msg.snowflake}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     const res = await app.request(api(`/channels/${general.snowflake}/messages/pins/${msg.snowflake}`), {
       method: "DELETE",
       headers: botHeaders(),
@@ -1062,7 +1094,11 @@ describe("channel.mdx — P-1 Permission enforcement (enforce_permissions=true)"
       }
     }
     const tok = createToken(ds, { token: "noperms_token", type: "bot", userSnowflake: nopermsUser.snowflake });
-    return { nopermsUser, token: tok.token, headers: { Authorization: `Bot ${tok.token}`, "Content-Type": "application/json" } };
+    return {
+      nopermsUser,
+      token: tok.token,
+      headers: { Authorization: `Bot ${tok.token}`, "Content-Type": "application/json" },
+    };
   }
 
   function setupEnforced() {
@@ -1082,7 +1118,7 @@ describe("channel.mdx — P-1 Permission enforcement (enforce_permissions=true)"
       body: JSON.stringify({ name: "hacked" }),
     });
     expect(res.status).toBe(403);
-    expect((await res.json() as { code: number }).code).toBe(50013);
+    expect(((await res.json()) as { code: number }).code).toBe(50013);
   });
 
   it("DELETE /channels/:id returns 403/50013 for a caller without MANAGE_CHANNELS", async () => {
@@ -1095,7 +1131,7 @@ describe("channel.mdx — P-1 Permission enforcement (enforce_permissions=true)"
       headers,
     });
     expect(res.status).toBe(403);
-    expect((await res.json() as { code: number }).code).toBe(50013);
+    expect(((await res.json()) as { code: number }).code).toBe(50013);
   });
 
   it("PUT /channels/:id/permissions/:overwriteId returns 403/50013 for a caller without MANAGE_ROLES", async () => {
@@ -1108,7 +1144,7 @@ describe("channel.mdx — P-1 Permission enforcement (enforce_permissions=true)"
       body: JSON.stringify({ type: 1, allow: "1024", deny: "0" }),
     });
     expect(res.status).toBe(403);
-    expect((await res.json() as { code: number }).code).toBe(50013);
+    expect(((await res.json()) as { code: number }).code).toBe(50013);
   });
 
   it("DELETE /channels/:id/permissions/:overwriteId returns 403/50013 for a caller without MANAGE_ROLES", async () => {
@@ -1126,7 +1162,7 @@ describe("channel.mdx — P-1 Permission enforcement (enforce_permissions=true)"
       headers,
     });
     expect(res.status).toBe(403);
-    expect((await res.json() as { code: number }).code).toBe(50013);
+    expect(((await res.json()) as { code: number }).code).toBe(50013);
   });
 });
 
@@ -1142,7 +1178,7 @@ describe("channel.mdx — C-3 Edit Channel Permissions: type field is required",
       body: JSON.stringify({ allow: "1024", deny: "0" }),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 
   it("PUT /channels/:id/permissions/:overwriteId with type=0 (role) succeeds", async () => {
@@ -1182,7 +1218,7 @@ describe("channel.mdx — C-8 Set Voice Channel Status permission enforcement", 
       body: JSON.stringify({ status: "live" }),
     });
     expect(res.status).toBe(403);
-    expect((await res.json() as { code: number }).code).toBe(50013);
+    expect(((await res.json()) as { code: number }).code).toBe(50013);
   });
 });
 
@@ -1199,7 +1235,7 @@ describe("channel.mdx — C-1 message_count / total_message_sent on forum thread
       body: JSON.stringify({ name: "post", message: { content: "first" } }),
     });
     expect(res.status).toBe(201);
-    const thread = await res.json() as { message_count: number; total_message_sent: number };
+    const thread = (await res.json()) as { message_count: number; total_message_sent: number };
     // The initial message is excluded from message_count but counted in total_message_sent.
     expect(thread.message_count).toBe(0);
     expect(thread.total_message_sent).toBe(1);
@@ -1226,7 +1262,7 @@ describe("channel.mdx — C-2 List Public Archived Threads uses ANNOUNCEMENT_THR
       body: JSON.stringify({ name: "archived-news" }),
     });
     expect(threadRes.status).toBe(201);
-    const thread = await threadRes.json() as { id: string; type: number };
+    const thread = (await threadRes.json()) as { id: string; type: number };
     expect(thread.type).toBe(10);
     // Archive the thread.
     await app.request(api(`/channels/${thread.id}`), {
@@ -1239,7 +1275,7 @@ describe("channel.mdx — C-2 List Public Archived Threads uses ANNOUNCEMENT_THR
       headers: botHeaders(),
     });
     expect(listRes.status).toBe(200);
-    const body = await listRes.json() as { threads: Array<{ id: string; type: number }> };
+    const body = (await listRes.json()) as { threads: Array<{ id: string; type: number }> };
     expect(body.threads.some((t) => t.id === thread.id && t.type === 10)).toBe(true);
   });
 });

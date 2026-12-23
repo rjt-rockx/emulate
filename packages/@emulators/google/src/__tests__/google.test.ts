@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Hono } from "@emulators/core";
-import { decodeJwt } from "jose";
+import { decodeJwt, decodeProtectedHeader, importJWK, jwtVerify, type JWK } from "jose";
 import {
   Store,
   WebhookDispatcher,
@@ -214,6 +214,31 @@ describe("Google plugin integration", () => {
 
   beforeEach(() => {
     app = createTestApp().app;
+  });
+
+  it("returns Google OIDC discovery metadata for RS256 tokens", async () => {
+    const res = await app.request(`${base}/.well-known/openid-configuration`);
+    expect(res.status).toBe(200);
+
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.issuer).toBe(base);
+    expect(body.jwks_uri).toBe(`${base}/oauth2/v3/certs`);
+    expect(body.id_token_signing_alg_values_supported).toEqual(["RS256"]);
+  });
+
+  it("returns the RSA public key used to sign ID tokens", async () => {
+    const res = await app.request(`${base}/oauth2/v3/certs`);
+    expect(res.status).toBe(200);
+
+    const body = (await res.json()) as { keys: Array<Record<string, unknown>> };
+    expect(body.keys).toHaveLength(1);
+    const key = body.keys[0];
+    expect(key.kty).toBe("RSA");
+    expect(key.kid).toBe("emulate-google-1");
+    expect(key.use).toBe("sig");
+    expect(key.alg).toBe("RS256");
+    expect(key.n).toBeDefined();
+    expect(key.e).toBe("AQAB");
   });
 
   it("returns user info for a valid token", async () => {
@@ -541,6 +566,120 @@ describe("Google plugin integration", () => {
       headers: authHeaders(),
     });
     expect(stopRes.status).toBe(200);
+  });
+
+  it("returns the mailbox profile for me and for an explicit email address", async () => {
+    const meRes = await app.request(`${base}/gmail/v1/users/me/profile`, { headers: authHeaders() });
+    expect(meRes.status).toBe(200);
+
+    const me = (await meRes.json()) as {
+      emailAddress: string;
+      messagesTotal: number;
+      threadsTotal: number;
+      historyId: string;
+    };
+    expect(me).toEqual({
+      emailAddress: "testuser@example.com",
+      messagesTotal: 4,
+      threadsTotal: 3,
+      historyId: expect.any(String),
+    });
+    expect(BigInt(me.historyId)).toBeGreaterThan(0n);
+
+    const explicitRes = await app.request(`${base}/gmail/v1/users/testuser@example.com/profile`, {
+      headers: authHeaders(),
+    });
+    expect(explicitRes.status).toBe(200);
+    expect(await explicitRes.json()).toEqual(me);
+  });
+
+  it("rejects unauthenticated and cross-user profile requests", async () => {
+    const unauthenticated = await app.request(`${base}/gmail/v1/users/me/profile`);
+    expect(unauthenticated.status).toBe(401);
+    expect(await unauthenticated.json()).toMatchObject({
+      error: { code: 401, status: "UNAUTHENTICATED", errors: [{ reason: "authError" }] },
+    });
+
+    for (const userId of ["consumer@gmail.com", "missing@example.com"]) {
+      const res = await app.request(`${base}/gmail/v1/users/${userId}/profile`, { headers: authHeaders() });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ error: { code: 404, status: "NOT_FOUND" } });
+    }
+  });
+
+  it("tracks mailbox totals and historyId as messages change", async () => {
+    const readProfile = async () => {
+      const res = await app.request(`${base}/gmail/v1/users/me/profile`, { headers: authHeaders() });
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        emailAddress: string;
+        messagesTotal: number;
+        threadsTotal: number;
+        historyId: string;
+      };
+    };
+    const readHistory = async (startHistoryId: string) => {
+      const res = await app.request(`${base}/gmail/v1/users/me/history?startHistoryId=${startHistoryId}`, {
+        headers: authHeaders(),
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        historyId: string;
+        history: Array<{ messagesAdded?: Array<{ message: { id: string } }> }>;
+      };
+    };
+
+    const initial = await readProfile();
+
+    const sendRes = await jsonRequest(app, "/gmail/v1/users/me/messages/send", {
+      method: "POST",
+      body: { to: "teammate@example.com", subject: "Status update", body_text: "The sync finished." },
+    });
+    expect(sendRes.status).toBe(200);
+    const sent = (await sendRes.json()) as { id: string };
+
+    const afterSend = await readProfile();
+    expect(afterSend.messagesTotal).toBe(initial.messagesTotal + 1);
+    expect(afterSend.threadsTotal).toBe(initial.threadsTotal + 1);
+    expect(BigInt(afterSend.historyId)).toBeGreaterThan(BigInt(initial.historyId));
+
+    const history = await readHistory(initial.historyId);
+    expect(history.historyId).toBe(afterSend.historyId);
+    expect(history.history.some((entry) => entry.messagesAdded?.some((item) => item.message.id === sent.id))).toBe(
+      true,
+    );
+
+    const caughtUp = await readHistory(afterSend.historyId);
+    expect(caughtUp.historyId).toBe(afterSend.historyId);
+    expect(caughtUp.history).toEqual([]);
+
+    const insertRes = await jsonRequest(app, "/gmail/v1/users/me/messages", {
+      method: "POST",
+      body: {
+        threadId: "thread_support",
+        from: "Support <support@example.com>",
+        to: "testuser@example.com",
+        subject: "Re: Your support ticket has been updated",
+        body_text: "One more update on your ticket.",
+      },
+    });
+    expect(insertRes.status).toBe(200);
+
+    const afterInsert = await readProfile();
+    expect(afterInsert.messagesTotal).toBe(afterSend.messagesTotal + 1);
+    expect(afterInsert.threadsTotal).toBe(afterSend.threadsTotal);
+    expect(BigInt(afterInsert.historyId)).toBeGreaterThan(BigInt(afterSend.historyId));
+
+    const trashRes = await app.request(`${base}/gmail/v1/users/me/messages/msg_invoice/trash`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    expect(trashRes.status).toBe(200);
+
+    const afterTrash = await readProfile();
+    expect(afterTrash.messagesTotal).toBe(afterInsert.messagesTotal - 1);
+    expect(afterTrash.threadsTotal).toBe(afterInsert.threadsTotal - 1);
+    expect(BigInt(afterTrash.historyId)).toBeGreaterThan(BigInt(afterInsert.historyId));
   });
 
   it("lists settings resources and applies Gmail filters to matching messages", async () => {
@@ -875,10 +1014,24 @@ describe("Google plugin integration", () => {
     const tokenBody = (await tokenRes.json()) as {
       access_token: string;
       refresh_token: string;
+      id_token: string;
       scope: string;
     };
     expect(tokenBody.access_token).toMatch(/^google_/);
     expect(tokenBody.refresh_token).toMatch(/^google_refresh_/);
+    expect(tokenBody.id_token).toBeDefined();
+
+    const header = decodeProtectedHeader(tokenBody.id_token);
+    expect(header).toMatchObject({ alg: "RS256", kid: "emulate-google-1", typ: "JWT" });
+
+    const jwksRes = await app.request(`${base}/oauth2/v3/certs`);
+    const jwksBody = (await jwksRes.json()) as { keys: JWK[] };
+    const { payload } = await jwtVerify(tokenBody.id_token, await importJWK(jwksBody.keys[0], "RS256"), {
+      issuer: base,
+      audience: "emu_google_client_id",
+    });
+    expect(payload.email).toBe("testuser@example.com");
+    expect(payload.hd).toBe("example.com");
 
     const refreshRes = await formRequest(app, "/oauth2/token", {
       grant_type: "refresh_token",
@@ -931,6 +1084,226 @@ describe("Google plugin integration", () => {
     });
     expect(userinfoRes.status).toBe(200);
     expect(((await userinfoRes.json()) as { hd?: string }).hd).toBe("override.io");
+  });
+
+  it("returns the Calendar v3 discovery document without authentication", async () => {
+    const res = await app.request(`${base}/discovery/v1/apis/calendar/v3/rest`);
+    expect(res.status).toBe(200);
+
+    const body = (await res.json()) as {
+      kind: string;
+      discoveryVersion: string;
+      id: string;
+      name: string;
+      version: string;
+      protocol: string;
+      rootUrl: string;
+      baseUrl: string;
+      servicePath: string;
+      basePath: string;
+      parameters: Record<string, { location: string }>;
+      auth: { oauth2: { scopes: Record<string, { description: string }> } };
+      resources: {
+        calendarList: {
+          methods: {
+            list: {
+              path: string;
+              httpMethod: string;
+              parameters: Record<string, unknown>;
+            };
+          };
+        };
+        events: {
+          methods: {
+            list: { path: string; httpMethod: string; scopes: string[]; parameters: Record<string, unknown> };
+            get: { path: string; httpMethod: string; scopes: string[] };
+            insert: { path: string; httpMethod: string };
+            patch: { path: string; httpMethod: string };
+            update: { path: string; httpMethod: string };
+            delete: { path: string; httpMethod: string };
+            watch: {
+              path: string;
+              httpMethod: string;
+              scopes: string[];
+              request: { $ref: string };
+              response: { $ref: string };
+            };
+          };
+        };
+        channels: { methods: { stop: { path: string; httpMethod: string; scopes: string[] } } };
+        freebusy: { methods: { query: { path: string; httpMethod: string; scopes: string[] } } };
+      };
+      schemas: {
+        Event: { properties: Record<string, unknown> };
+        Events: { properties: Record<string, unknown> };
+        Channel: { properties: Record<string, unknown> };
+      };
+    };
+
+    expect(body).toMatchObject({
+      kind: "discovery#restDescription",
+      discoveryVersion: "v1",
+      id: "calendar:v3",
+      name: "calendar",
+      version: "v3",
+      protocol: "rest",
+      rootUrl: `${base}/`,
+      baseUrl: `${base}/calendar/v3/`,
+      servicePath: "calendar/v3/",
+      basePath: "/calendar/v3/",
+    });
+    expect(body.parameters).toHaveProperty("prettyPrint");
+    expect(body.parameters).toHaveProperty("fields");
+    expect(body.auth.oauth2.scopes["https://www.googleapis.com/auth/calendar"]).toEqual({
+      description: expect.any(String),
+    });
+    expect(body.resources.calendarList.methods.list.parameters).not.toHaveProperty("maxResults");
+    expect(body.resources.calendarList.methods.list.parameters).not.toHaveProperty("pageToken");
+    expect(body.resources.events.methods.list.scopes).toContain(
+      "https://www.googleapis.com/auth/calendar.events.readonly",
+    );
+    expect(body.resources.events.methods.list.scopes).not.toContain(
+      "https://www.googleapis.com/auth/calendar.events.freebusy",
+    );
+    expect(body.resources.events.methods.list.parameters).toMatchObject({
+      syncToken: { type: "string", location: "query" },
+      showDeleted: { type: "boolean", location: "query" },
+      maxResults: { minimum: "1", maximum: "2500" },
+    });
+    expect(body.schemas.Events.properties).toMatchObject({
+      updated: { format: "date-time" },
+      nextSyncToken: { type: "string" },
+    });
+
+    expect({
+      calendarListList: {
+        path: body.resources.calendarList.methods.list.path,
+        httpMethod: body.resources.calendarList.methods.list.httpMethod,
+      },
+      eventsList: {
+        path: body.resources.events.methods.list.path,
+        httpMethod: body.resources.events.methods.list.httpMethod,
+      },
+      eventsInsert: {
+        path: body.resources.events.methods.insert.path,
+        httpMethod: body.resources.events.methods.insert.httpMethod,
+      },
+      eventsGet: {
+        path: body.resources.events.methods.get.path,
+        httpMethod: body.resources.events.methods.get.httpMethod,
+      },
+      eventsPatch: {
+        path: body.resources.events.methods.patch.path,
+        httpMethod: body.resources.events.methods.patch.httpMethod,
+      },
+      eventsUpdate: {
+        path: body.resources.events.methods.update.path,
+        httpMethod: body.resources.events.methods.update.httpMethod,
+      },
+      eventsDelete: {
+        path: body.resources.events.methods.delete.path,
+        httpMethod: body.resources.events.methods.delete.httpMethod,
+      },
+      freebusyQuery: {
+        path: body.resources.freebusy.methods.query.path,
+        httpMethod: body.resources.freebusy.methods.query.httpMethod,
+      },
+    }).toEqual({
+      calendarListList: { path: "users/{userId}/calendarList", httpMethod: "GET" },
+      eventsList: { path: "calendars/{calendarId}/events", httpMethod: "GET" },
+      eventsInsert: { path: "calendars/{calendarId}/events", httpMethod: "POST" },
+      eventsGet: { path: "calendars/{calendarId}/events/{eventId}", httpMethod: "GET" },
+      eventsPatch: { path: "calendars/{calendarId}/events/{eventId}", httpMethod: "PATCH" },
+      eventsUpdate: { path: "calendars/{calendarId}/events/{eventId}", httpMethod: "PUT" },
+      eventsDelete: { path: "calendars/{calendarId}/events/{eventId}", httpMethod: "DELETE" },
+      freebusyQuery: { path: "freeBusy", httpMethod: "POST" },
+    });
+    expect(body.resources.events.methods.get.scopes).toContain(
+      "https://www.googleapis.com/auth/calendar.events.readonly",
+    );
+    expect(body.resources.events.methods.get.scopes).not.toContain(
+      "https://www.googleapis.com/auth/calendar.events.freebusy",
+    );
+    expect(body.resources.freebusy.methods.query.scopes).toContain(
+      "https://www.googleapis.com/auth/calendar.events.freebusy",
+    );
+    expect(body.schemas.Event.properties).toHaveProperty("organizer");
+    expect(body.schemas.Event.properties).toHaveProperty("transparency");
+    expect(body.resources.events.methods.watch).toMatchObject({
+      path: "calendars/{calendarId}/events/watch",
+      httpMethod: "POST",
+      request: { $ref: "Channel" },
+      response: { $ref: "Channel" },
+    });
+    expect(body.resources.events.methods.watch.scopes).toEqual(
+      [...body.resources.events.methods.list.scopes, "https://www.googleapis.com/auth/calendar.events.freebusy"].sort(),
+    );
+    expect(body.resources.channels.methods.stop).toMatchObject({
+      path: "channels/stop",
+      httpMethod: "POST",
+      request: { $ref: "Channel" },
+    });
+    expect(body.resources.channels.methods.stop.scopes).toEqual(body.resources.events.methods.watch.scopes);
+    expect(body.schemas.Channel.properties).toMatchObject({
+      kind: { type: "string" },
+      id: { type: "string" },
+      resourceId: { type: "string" },
+      resourceUri: { type: "string" },
+      address: { type: "string" },
+      token: { type: "string" },
+      type: { type: "string" },
+      payload: { type: "boolean" },
+      expiration: { type: "string", format: "int64" },
+    });
+  });
+
+  it("reads a single calendar event and scopes the lookup to the calendar", async () => {
+    const response = await app.request(`${base}/calendar/v3/calendars/primary/events/evt_kickoff`, {
+      headers: authHeaders(),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      kind: "calendar#event",
+      id: "evt_kickoff",
+      summary: "Project Kickoff",
+      organizer: { email: "testuser@example.com", displayName: "testuser@example.com", self: true },
+      start: { dateTime: "2025-01-10T09:00:00.000Z" },
+      attendees: [{ email: "testuser@example.com" }, { email: "teammate@example.com" }],
+    });
+
+    for (const path of [
+      "/calendar/v3/calendars/cal_team/events/evt_kickoff",
+      "/calendar/v3/calendars/primary/events/missing",
+    ]) {
+      const missing = await app.request(`${base}${path}`, { headers: authHeaders() });
+      expect(missing.status).toBe(404);
+      expect(await missing.json()).toMatchObject({ error: { code: 404 } });
+    }
+  });
+
+  it("patches a single calendar event without clearing omitted fields", async () => {
+    const eventPath = "/calendar/v3/calendars/primary/events/evt_kickoff";
+    const before = (await (await app.request(`${base}${eventPath}`, { headers: authHeaders() })).json()) as {
+      updated: string;
+      etag: string;
+    };
+
+    const patched = await jsonRequest(app, eventPath, {
+      method: "PATCH",
+      body: { end: { dateTime: "2025-01-10T09:15:00.000Z" } },
+    });
+    expect(patched.status).toBe(200);
+
+    const body = (await patched.json()) as { updated: string; etag: string };
+    expect(body).toMatchObject({
+      summary: "Project Kickoff",
+      description: "Align on the Q1 plan.",
+      start: { dateTime: "2025-01-10T09:00:00.000Z" },
+      end: { dateTime: "2025-01-10T09:15:00.000Z" },
+      attendees: [{ email: "testuser@example.com" }, { email: "teammate@example.com" }],
+    });
+    expect(Date.parse(body.updated)).toBeGreaterThan(Date.parse(before.updated));
+    expect(body.etag).not.toBe(before.etag);
   });
 
   it("lists calendar resources, creates events, queries freebusy, and deletes events", async () => {

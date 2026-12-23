@@ -85,10 +85,10 @@ describe("integrations routes", () => {
       account: { id: "yt-999", name: "channel" },
     });
 
-    const res = await app.request(
-      api(`/guilds/${guild.snowflake}/integrations/${integSnowflake}`),
-      { method: "DELETE", headers: botHeaders() },
-    );
+    const res = await app.request(api(`/guilds/${guild.snowflake}/integrations/${integSnowflake}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(204);
 
     // Verify it is gone from the store.
@@ -101,10 +101,10 @@ describe("integrations routes", () => {
     const ds = getDiscordStore(store);
     const guild = ds.guilds.findOneBy("name", "Emulate Server")!;
 
-    const res = await app.request(
-      api(`/guilds/${guild.snowflake}/integrations/000000000000000099`),
-      { method: "DELETE", headers: botHeaders() },
-    );
+    const res = await app.request(api(`/guilds/${guild.snowflake}/integrations/000000000000000099`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(404);
   });
 

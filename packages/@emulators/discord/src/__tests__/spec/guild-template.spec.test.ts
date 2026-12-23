@@ -31,7 +31,7 @@ async function createTemplate(
     headers: botHeaders(),
     body: JSON.stringify(body),
   });
-  return { res, template: await json(res)};
+  return { res, template: await json(res) };
 }
 
 describe("guild-template.mdx — Guild Template object", () => {
@@ -497,11 +497,13 @@ describe("guild-template.mdx — T2: updated_at is only bumped by Sync, not Modi
 
     // Wait a tick then rename the template.
     await new Promise((r) => setTimeout(r, 10));
-    const patched = (await (await app.request(api(`/guilds/${guild}/templates/${created.code}`), {
-      method: "PATCH",
-      headers: botHeaders(),
-      body: JSON.stringify({ name: "Renamed" }),
-    })).json()) as { updated_at: string };
+    const patched = (await (
+      await app.request(api(`/guilds/${guild}/templates/${created.code}`), {
+        method: "PATCH",
+        headers: botHeaders(),
+        body: JSON.stringify({ name: "Renamed" }),
+      })
+    ).json()) as { updated_at: string };
 
     expect(patched.updated_at).toBe(beforeUpdatedAt);
   });
@@ -513,10 +515,12 @@ describe("guild-template.mdx — T2: updated_at is only bumped by Sync, not Modi
     const beforeUpdatedAt = created.updated_at as string;
 
     await new Promise((r) => setTimeout(r, 20));
-    const synced = (await (await app.request(api(`/guilds/${guild}/templates/${created.code}`), {
-      method: "PUT",
-      headers: botHeaders(),
-    })).json()) as { updated_at: string };
+    const synced = (await (
+      await app.request(api(`/guilds/${guild}/templates/${created.code}`), {
+        method: "PUT",
+        headers: botHeaders(),
+      })
+    ).json()) as { updated_at: string };
 
     expect(synced.updated_at > beforeUpdatedAt).toBe(true);
   });
@@ -548,7 +552,15 @@ describe("guild-template.mdx — T6: MANAGE_GUILD required on template endpoints
       banner: null,
       locale: "en-US",
     });
-    ds.tokens.insert({ token: "unpriv_token", type: "bot", user_snowflake: unprivUser.snowflake, application_snowflake: null, scopes: [], expires_at: null, refresh_token: null });
+    ds.tokens.insert({
+      token: "unpriv_token",
+      type: "bot",
+      user_snowflake: unprivUser.snowflake,
+      application_snowflake: null,
+      scopes: [],
+      expires_at: null,
+      refresh_token: null,
+    });
 
     store.setData("discord.enforce_permissions", true);
     const res = await app.request(api(`/guilds/${guild}/templates`), {
@@ -556,7 +568,7 @@ describe("guild-template.mdx — T6: MANAGE_GUILD required on template endpoints
     });
     store.setData("discord.enforce_permissions", false);
     expect(res.status).toBe(403);
-    const body = await res.json() as { code: number };
+    const body = (await res.json()) as { code: number };
     expect(body.code).toBe(50013);
   });
 });

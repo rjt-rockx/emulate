@@ -1,4 +1,4 @@
-import type { Server, IncomingMessage } from "node:http";
+import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { deflateSync } from "node:zlib";
 import { WebSocketServer, type WebSocket, type RawData } from "ws";
@@ -33,8 +33,7 @@ interface FanOutRecipient {
 /**
  * The Discord Gateway, served over a WebSocket on the same HTTP server as REST.
  * All protocol logic (handshake, heartbeat, intent filtering, dispatch) lives here in
- * the Discord package; core only provides the raw `http.Server` via the generic
- * `ServicePlugin.attach` seam.
+ * the Discord package; core only hands over the raw upgrade through `ServicePlugin.upgrade`.
  */
 export class GatewayServer {
   private readonly wss: WebSocketServer;
@@ -43,27 +42,21 @@ export class GatewayServer {
   /** Disconnected-but-resumable sessions, keyed by Discord session id. */
   private readonly resumable = new Map<string, ResumableState>();
   private readonly unsubscribe: () => void;
-  private readonly onUpgrade: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
 
   constructor(
-    private readonly server: Server,
     private readonly store: Store,
     private readonly baseUrl: string,
     bus: DiscordEventBus,
   ) {
     this.wss = new WebSocketServer({ noServer: true });
-    this.onUpgrade = (req, socket, head) => {
-      // Voice connections (advertised at /voice in VOICE_SERVER_UPDATE) get the voice gateway;
-      // everything else is the main gateway.
-      const path = new URL(req.url ?? "/", "http://localhost").pathname;
-      if (path.startsWith("/voice")) {
-        this.voice.handleUpgrade(req, socket, head);
-      } else {
-        this.wss.handleUpgrade(req, socket, head, (ws) => this.onConnection(ws, req));
-      }
-    };
-    this.server.on("upgrade", this.onUpgrade);
     this.unsubscribe = bus.subscribe((event) => this.fanOut(event));
+  }
+
+  /** Voice connections (advertised at /voice in VOICE_SERVER_UPDATE) get the voice gateway; the rest get the main one. */
+  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (path.startsWith("/voice")) this.voice.handleUpgrade(req, socket, head);
+    else this.wss.handleUpgrade(req, socket, head, (ws) => this.onConnection(ws, req));
   }
 
   // Connection lifecycle
@@ -170,9 +163,12 @@ export class GatewayServer {
    */
   private armZombieTimer(session: GatewaySession): void {
     if (session.zombieTimer) clearTimeout(session.zombieTimer);
-    const timer = setTimeout(() => {
-      this.closeSession(session, GatewayCloseCodes.SessionTimedOut, "Session timed out");
-    }, Math.ceil(session.heartbeatInterval * 1.5));
+    const timer = setTimeout(
+      () => {
+        this.closeSession(session, GatewayCloseCodes.SessionTimedOut, "Session timed out");
+      },
+      Math.ceil(session.heartbeatInterval * 1.5),
+    );
     if (typeof timer.unref === "function") timer.unref();
     session.zombieTimer = timer;
   }
@@ -191,9 +187,7 @@ export class GatewayServer {
 
   private onMessage(session: GatewaySession, raw: RawData): void {
     // Inbound frames must not exceed 4096 bytes; Discord closes with 4002 (events/gateway.mdx).
-    const size = Array.isArray(raw)
-      ? raw.reduce((n, b) => n + b.byteLength, 0)
-      : (raw as ArrayBufferLike).byteLength;
+    const size = Array.isArray(raw) ? raw.reduce((n, b) => n + b.byteLength, 0) : (raw as ArrayBufferLike).byteLength;
     if (size > 4096) {
       this.closeSession(session, GatewayCloseCodes.DecodeError, "Payload exceeds 4096 bytes");
       return;
@@ -324,9 +318,7 @@ export class GatewayServer {
       ? ds.applications.findOneBy("snowflake", tokenRecord.application_snowflake)
       : ds.applications.findOneBy("bot_user_snowflake", botUser.snowflake);
 
-    const guildIds = new Set(
-      ds.members.findBy("user_snowflake", botUser.snowflake).map((m) => m.guild_snowflake),
-    );
+    const guildIds = new Set(ds.members.findBy("user_snowflake", botUser.snowflake).map((m) => m.guild_snowflake));
 
     session.identified = true;
     session.token = token;
@@ -668,7 +660,6 @@ export class GatewayServer {
 
   async close(): Promise<void> {
     this.unsubscribe();
-    this.server.off("upgrade", this.onUpgrade);
     for (const session of this.sessions) {
       try {
         session.ws.terminate();

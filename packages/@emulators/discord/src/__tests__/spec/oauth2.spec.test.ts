@@ -177,7 +177,12 @@ describe("oauth2.mdx — Client Credentials Grant", () => {
     const res = await app.request(api("/oauth2/token"), {
       method: "POST",
       headers: FORM_HEADERS,
-      body: form({ grant_type: "client_credentials", client_id: "cid", client_secret: "secret", scope: "identify connections" }),
+      body: form({
+        grant_type: "client_credentials",
+        client_id: "cid",
+        client_secret: "secret",
+        scope: "identify connections",
+      }),
     });
     expect(res.status).toBe(200);
     const t = await json(res);
@@ -209,7 +214,12 @@ describe("oauth2.mdx — Refresh Token Grant", () => {
     const res = await ctx.app.request(api("/oauth2/token"), {
       method: "POST",
       headers: FORM_HEADERS,
-      body: form({ grant_type: "refresh_token", client_id: "cid", client_secret: "secret", refresh_token: first.refresh_token }),
+      body: form({
+        grant_type: "refresh_token",
+        client_id: "cid",
+        client_secret: "secret",
+        refresh_token: first.refresh_token,
+      }),
     });
     expect(res.status).toBe(200);
     const next = await json(res);
@@ -270,7 +280,13 @@ describe("oauth2.mdx — Implicit Grant", () => {
     const res = await ctx.app.request(`${TEST_BASE_URL}/oauth2/authorize/callback`, {
       method: "POST",
       headers: FORM_HEADERS,
-      body: form({ user_id: devSnowflake(ctx.store), client_id: "cid", redirect_uri: REDIRECT, scope: "identify", response_type: "token" }),
+      body: form({
+        user_id: devSnowflake(ctx.store),
+        client_id: "cid",
+        redirect_uri: REDIRECT,
+        scope: "identify",
+        response_type: "token",
+      }),
     });
     const location = res.headers.get("location")!;
     const frag = new URLSearchParams(location.slice(location.indexOf("#") + 1));
@@ -282,7 +298,13 @@ describe("oauth2.mdx — Implicit Grant", () => {
     const res = await ctx.app.request(`${TEST_BASE_URL}/oauth2/authorize/callback`, {
       method: "POST",
       headers: FORM_HEADERS,
-      body: form({ user_id: devSnowflake(ctx.store), client_id: "cid", redirect_uri: REDIRECT, scope: "identify", response_type: "token" }),
+      body: form({
+        user_id: devSnowflake(ctx.store),
+        client_id: "cid",
+        redirect_uri: REDIRECT,
+        scope: "identify",
+        response_type: "token",
+      }),
     });
     const frag = new URLSearchParams(res.headers.get("location")!.split("#")[1]);
     const me = await ctx.app.request(api("/oauth2/@me"), { headers: bearerHeaders(frag.get("access_token")!) });
@@ -338,7 +360,7 @@ describe("oauth2.mdx — Webhooks (webhook.incoming)", () => {
     const t = await json(res);
     expect(t.token_type).toBe("Bearer");
     expect(typeof t.access_token).toBe("string");
-    expect((t.scope as string)).toBe("webhook.incoming");
+    expect(t.scope as string).toBe("webhook.incoming");
     expect(typeof t.refresh_token).toBe("string");
     const wh = t.webhook as Record<string, unknown>;
     expect(typeof wh).toBe("object");
@@ -430,7 +452,12 @@ describe("oauth2.mdx — Token Revocation", () => {
     const revoke = await ctx.app.request(api("/oauth2/token/revoke"), {
       method: "POST",
       headers: FORM_HEADERS,
-      body: form({ token: t.refresh_token, token_type_hint: "refresh_token", client_id: "cid", client_secret: "secret" }),
+      body: form({
+        token: t.refresh_token,
+        token_type_hint: "refresh_token",
+        client_id: "cid",
+        client_secret: "secret",
+      }),
     });
     expect(revoke.status).toBe(200);
     expect((await ctx.app.request(api("/oauth2/@me"), { headers: bearerHeaders(t.access_token) })).status).toBe(401);
@@ -462,7 +489,9 @@ describe("oauth2.mdx — Get Current Authorization Information (GET /oauth2/@me)
     const ctx = createDiscordTestApp(seed);
     const { code } = await obtainCode(ctx, "identify");
     const t = (await (await exchangeCode(ctx, code)).json()) as { access_token: string };
-    const info = (await (await ctx.app.request(api("/oauth2/@me"), { headers: bearerHeaders(t.access_token) })).json()) as {
+    const info = (await (
+      await ctx.app.request(api("/oauth2/@me"), { headers: bearerHeaders(t.access_token) })
+    ).json()) as {
       application: Record<string, unknown>;
     };
     const a = info.application;
@@ -479,7 +508,9 @@ describe("oauth2.mdx — Get Current Authorization Information (GET /oauth2/@me)
     const ctx = createDiscordTestApp(seed);
     const { code } = await obtainCode(ctx, "identify");
     const t = (await (await exchangeCode(ctx, code)).json()) as { access_token: string };
-    const info = (await (await ctx.app.request(api("/oauth2/@me"), { headers: bearerHeaders(t.access_token) })).json()) as {
+    const info = (await (
+      await ctx.app.request(api("/oauth2/@me"), { headers: bearerHeaders(t.access_token) })
+    ).json()) as {
       user?: { username: string };
     };
     expect(info.user).toBeDefined();
@@ -490,7 +521,9 @@ describe("oauth2.mdx — Get Current Authorization Information (GET /oauth2/@me)
     const ctx = createDiscordTestApp(seed);
     const { code } = await obtainCode(ctx, "guilds");
     const t = (await (await exchangeCode(ctx, code)).json()) as { access_token: string };
-    const info = (await (await ctx.app.request(api("/oauth2/@me"), { headers: bearerHeaders(t.access_token) })).json()) as {
+    const info = (await (
+      await ctx.app.request(api("/oauth2/@me"), { headers: bearerHeaders(t.access_token) })
+    ).json()) as {
       user?: unknown;
     };
     expect("user" in info).toBe(false);
@@ -541,7 +574,12 @@ describe("oauth2.mdx — Client Authentication (O1/O2/O5 conformance)", () => {
     const res = await app.request(api("/oauth2/token"), {
       method: "POST",
       headers: FORM_HEADERS,
-      body: form({ grant_type: "client_credentials", client_id: "unknown_app", client_secret: "secret", scope: "identify" }),
+      body: form({
+        grant_type: "client_credentials",
+        client_id: "unknown_app",
+        client_secret: "secret",
+        scope: "identify",
+      }),
     });
     expect(res.status).toBe(401);
     expect((await json<{ error: string }>(res)).error).toBe("invalid_client");
@@ -596,7 +634,12 @@ describe("oauth2.mdx — Client Authentication (O1/O2/O5 conformance)", () => {
       const badRes = await app.request(api("/oauth2/token"), {
         method: "POST",
         headers: FORM_HEADERS,
-        body: form({ grant_type: "refresh_token", client_id: "cid", client_secret: "secret", refresh_token: first.refresh_token }),
+        body: form({
+          grant_type: "refresh_token",
+          client_id: "cid",
+          client_secret: "secret",
+          refresh_token: first.refresh_token,
+        }),
       });
       expect(badRes.status).toBe(400);
       expect((await json<{ error: string }>(badRes)).error).toBe("invalid_grant");

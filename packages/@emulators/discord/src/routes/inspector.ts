@@ -29,9 +29,7 @@ function renderTable(headers: string[], rows: string[][], empty: string): string
     return `<p class="inspector-empty">${escapeHtml(empty)}</p>`;
   }
   const headerHtml = headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("");
-  const rowsHtml = rows
-    .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`)
-    .join("\n");
+  const rowsHtml = rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("\n");
   return `<table class="inspector-table">
   <thead><tr>${headerHtml}</tr></thead>
   <tbody>
@@ -46,18 +44,28 @@ function badge(label: string, tone: "granted" | "requested" | "denied" = "reques
 
 function channelTypeName(type: number): string {
   switch (type) {
-    case 0: return "Text";
-    case 1: return "DM";
-    case 2: return "Voice";
-    case 3: return "Group DM";
-    case 4: return "Category";
-    case 5: return "Announcement";
+    case 0:
+      return "Text";
+    case 1:
+      return "DM";
+    case 2:
+      return "Voice";
+    case 3:
+      return "Group DM";
+    case 4:
+      return "Category";
+    case 5:
+      return "Announcement";
     case 10:
     case 11:
-    case 12: return "Thread";
-    case 13: return "Stage";
-    case 15: return "Forum";
-    default: return String(type);
+    case 12:
+      return "Thread";
+    case 13:
+      return "Stage";
+    case 15:
+      return "Forum";
+    default:
+      return String(type);
   }
 }
 
@@ -102,9 +110,7 @@ export function inspectorRoutes(ctx: DiscordRouteContext): void {
       : "guilds";
 
     const firstGuild = ds().guilds.all()[0];
-    const title = firstGuild
-      ? `${firstGuild.name} - Discord Inspector`
-      : "Discord Inspector";
+    const title = firstGuild ? `${firstGuild.name} - Discord Inspector` : "Discord Inspector";
 
     const body =
       activeTab === "channels"
@@ -119,9 +125,7 @@ export function inspectorRoutes(ctx: DiscordRouteContext): void {
                 ? renderGatewayTab()
                 : renderGuildsTab();
 
-    return c.html(
-      renderInspectorPage(title, INSPECTOR_TABS, activeTab, body, SERVICE_LABEL),
-    );
+    return c.html(renderInspectorPage(title, INSPECTOR_TABS, activeTab, body, SERVICE_LABEL));
   });
 
   function renderGuildsTab(): string {
@@ -143,52 +147,40 @@ export function inspectorRoutes(ctx: DiscordRouteContext): void {
     });
     return renderSection(
       "Guilds",
-      renderTable(
-        ["Name", "ID", "Owner", "Members", "Channels", "Roles"],
-        rows,
-        "No guilds in the emulator store.",
-      ),
+      renderTable(["Name", "ID", "Owner", "Members", "Channels", "Roles"], rows, "No guilds in the emulator store."),
     );
   }
 
   function renderChannelsTab(): string {
-    const channels = ds().channels.all().sort((a, b) => a.position - b.position);
+    const channels = ds()
+      .channels.all()
+      .sort((a, b) => a.position - b.position);
     const rows = channels.map((ch) => {
-      const guild = ch.guild_snowflake
-        ? ds().guilds.findOneBy("snowflake", ch.guild_snowflake)
-        : null;
+      const guild = ch.guild_snowflake ? ds().guilds.findOneBy("snowflake", ch.guild_snowflake) : null;
       return [
         escapeHtml(ch.name ?? ""),
         escapeHtml(channelTypeName(ch.type)),
-        escapeHtml(guild ? guild.name : ch.guild_snowflake ?? "DM"),
+        escapeHtml(guild ? guild.name : (ch.guild_snowflake ?? "DM")),
       ];
     });
     return renderSection(
       "Channels",
-      renderTable(
-        ["Name", "Type", "Guild"],
-        rows,
-        "No channels in the emulator store.",
-      ),
+      renderTable(["Name", "Type", "Guild"], rows, "No channels in the emulator store."),
     );
   }
 
   function renderMessagesTab(requestedChannel: string): string {
-    const channels = ds().channels.all().filter((ch) => ch.type === ChannelType.GuildText || ch.type === ChannelType.GuildAnnouncement);
-    const activeChannel =
-      channels.find((ch) => ch.snowflake === requestedChannel) ?? channels[0];
+    const channels = ds()
+      .channels.all()
+      .filter((ch) => ch.type === ChannelType.GuildText || ch.type === ChannelType.GuildAnnouncement);
+    const activeChannel = channels.find((ch) => ch.snowflake === requestedChannel) ?? channels[0];
 
     if (!activeChannel) {
-      return renderSection(
-        "Messages",
-        '<p class="inspector-empty">No text channels in the emulator store.</p>',
-      );
+      return renderSection("Messages", '<p class="inspector-empty">No text channels in the emulator store.</p>');
     }
 
     const selectorRows = channels.map((ch) => {
-      const guild = ch.guild_snowflake
-        ? ds().guilds.findOneBy("snowflake", ch.guild_snowflake)
-        : null;
+      const guild = ch.guild_snowflake ? ds().guilds.findOneBy("snowflake", ch.guild_snowflake) : null;
       const isActive = ch.snowflake === activeChannel.snowflake;
       return [
         isActive ? badge("active", "granted") : "",
@@ -216,19 +208,11 @@ export function inspectorRoutes(ctx: DiscordRouteContext): void {
     return [
       renderSection(
         "Channels",
-        renderTable(
-          ["", "Channel", "Guild"],
-          selectorRows,
-          "No text channels in the emulator store.",
-        ),
+        renderTable(["", "Channel", "Guild"], selectorRows, "No text channels in the emulator store."),
       ),
       renderSection(
         `Messages in #${activeChannel.name ?? activeChannel.snowflake}`,
-        renderTable(
-          ["Author", "Content", "ID"],
-          messageRows,
-          "No messages yet.",
-        ),
+        renderTable(["Author", "Content", "ID"], messageRows, "No messages yet."),
       ),
     ].join("\n");
   }
@@ -243,9 +227,7 @@ export function inspectorRoutes(ctx: DiscordRouteContext): void {
         const user = ds().users.findOneBy("snowflake", m.user_snowflake);
         const username = user ? user.username : m.user_snowflake;
         const isBot = user?.bot ?? false;
-        const roles = m.role_snowflakes
-          .map((rs) => ds().roles.findOneBy("snowflake", rs)?.name ?? rs)
-          .join(", ");
+        const roles = m.role_snowflakes.map((rs) => ds().roles.findOneBy("snowflake", rs)?.name ?? rs).join(", ");
         return [
           `${escapeHtml(username)}${isBot ? ` ${badge("bot", "granted")}` : ""}`,
           escapeHtml(m.nick ?? ""),
@@ -257,11 +239,7 @@ export function inspectorRoutes(ctx: DiscordRouteContext): void {
       sections.push(
         renderSection(
           `Members — ${guild.name}`,
-          renderTable(
-            ["Username", "Nickname", "ID", "Roles", "Joined"],
-            rows,
-            "No members in this guild.",
-          ),
+          renderTable(["Username", "Nickname", "ID", "Roles", "Joined"], rows, "No members in this guild."),
         ),
       );
     }
@@ -274,9 +252,7 @@ export function inspectorRoutes(ctx: DiscordRouteContext): void {
 
   function renderTokensTab(): string {
     const application = ds().applications.all()[0] ?? null;
-    const botUser = application
-      ? ds().users.findOneBy("snowflake", application.bot_user_snowflake) ?? null
-      : null;
+    const botUser = application ? (ds().users.findOneBy("snowflake", application.bot_user_snowflake) ?? null) : null;
 
     const appInfo = application
       ? renderTable(
@@ -307,19 +283,17 @@ export function inspectorRoutes(ctx: DiscordRouteContext): void {
       renderSection("Application", appInfo),
       renderSection(
         "Tokens",
-        renderTable(
-          ["Token", "Type", "User", "Scopes", "Expires"],
-          tokenRows,
-          "No tokens have been seeded.",
-        ),
+        renderTable(["Token", "Type", "User", "Scopes", "Expires"], tokenRows, "No tokens have been seeded."),
       ),
     ].join("\n");
   }
 
   function renderGatewayTab(): string {
-    const sessions = ds().gatewaySessions.all().sort((a, b) => {
-      return b.connected_at > a.connected_at ? 1 : -1;
-    });
+    const sessions = ds()
+      .gatewaySessions.all()
+      .sort((a, b) => {
+        return b.connected_at > a.connected_at ? 1 : -1;
+      });
     const rows = sessions.map((s) => {
       const bot = ds().users.findOneBy("snowflake", s.bot_user_snowflake);
       return [
@@ -331,11 +305,7 @@ export function inspectorRoutes(ctx: DiscordRouteContext): void {
     });
     return renderSection(
       "Gateway Sessions",
-      renderTable(
-        ["Session ID", "Bot", "Intents", "Connected At"],
-        rows,
-        "No active gateway sessions.",
-      ),
+      renderTable(["Session ID", "Bot", "Intents", "Connected At"], rows, "No active gateway sessions."),
     );
   }
 }

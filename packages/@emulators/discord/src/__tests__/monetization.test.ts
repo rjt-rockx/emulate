@@ -344,7 +344,9 @@ describe("monetization routes", () => {
         canceled_at: null,
       });
       // [Sub-1] user_id is required.
-      const res = await app.request(api(`/skus/${skuId}/subscriptions?user_id=user_sub_1&limit=1`), { headers: botHeaders() });
+      const res = await app.request(api(`/skus/${skuId}/subscriptions?user_id=user_sub_1&limit=1`), {
+        headers: botHeaders(),
+      });
       expect(res.status).toBe(200);
       const body = await json<unknown[]>(res);
       expect(body.length).toBe(1);

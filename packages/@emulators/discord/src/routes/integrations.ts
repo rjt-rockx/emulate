@@ -39,7 +39,12 @@ function toAPIIntegration(integ: DiscordIntegration, ds: DiscordStore): APIGuild
       ? ds.applications.findOneBy("snowflake", integ.application_snowflake)
       : null;
     obj.application = application
-      ? { id: application.snowflake, name: application.name, description: application.description, icon: application.icon }
+      ? {
+          id: application.snowflake,
+          name: application.name,
+          description: application.description,
+          icon: application.icon,
+        }
       : null;
   }
   if (integ.scopes !== undefined) obj.scopes = integ.scopes;
@@ -263,5 +268,4 @@ export function integrationsRoutes(ctx: DiscordRouteContext): void {
 
     return c.json(connections);
   });
-
 }

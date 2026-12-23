@@ -105,12 +105,15 @@ describe("OpenAPI conformance (official discord-api-spec oracle)", () => {
     const failing = validated.filter((a) => a.errors.length > 0);
     const gaps = all.filter((a) => a.matched && a.status >= 400);
 
-    const lines = [`validated=${validated.length} divergent=${failing.length} gaps=${gaps.length} matched=${all.filter((a) => a.matched).length}/${all.length}`];
+    const lines = [
+      `validated=${validated.length} divergent=${failing.length} gaps=${gaps.length} matched=${all.filter((a) => a.matched).length}/${all.length}`,
+    ];
     for (const f of failing) {
       lines.push(`DIVERGENCE ${f.probe.method} ${f.probe.path} [${f.status}]`);
       for (const e of f.errors.slice(0, 12)) lines.push(`    - ${e}`);
     }
-    for (const gp of gaps) lines.push(`GAP        ${gp.probe.method} ${gp.probe.path} [${gp.status}] (matched spec, not 2xx)`);
+    for (const gp of gaps)
+      lines.push(`GAP        ${gp.probe.method} ${gp.probe.path} [${gp.status}] (matched spec, not 2xx)`);
     const { writeFileSync } = await import("node:fs");
     writeFileSync("/tmp/conformance-report.txt", lines.join("\n") + "\n");
 
@@ -137,32 +140,83 @@ describe("OpenAPI conformance (official discord-api-spec oracle)", () => {
     // Each step: POST a valid body, then (optionally) GET the created resource back. Both
     // responses are validated against the spec for their operation.
     const steps: Array<{ method: string; path: string; body?: unknown; readBack?: (id: string) => string }> = [
-      { method: "POST", path: `/guilds/${ids.guild}/roles`, body: { name: "oracle-role", color: 0x336699 }, readBack: (id) => `/guilds/${ids.guild}/roles/${id}` },
-      { method: "POST", path: `/guilds/${ids.guild}/channels`, body: { name: "oracle-chan", type: 0 }, readBack: (id) => `/channels/${id}` },
-      { method: "POST", path: `/channels/${ids.general}/messages`, body: { content: "oracle hi" }, readBack: (id) => `/channels/${ids.general}/messages/${id}` },
-      { method: "POST", path: `/channels/${ids.general}/webhooks`, body: { name: "oracle-hook" }, readBack: (id) => `/webhooks/${id}` },
-      { method: "POST", path: `/guilds/${ids.guild}/emojis`, body: { name: "oracle_emoji", image: png }, readBack: (id) => `/guilds/${ids.guild}/emojis/${id}` },
+      {
+        method: "POST",
+        path: `/guilds/${ids.guild}/roles`,
+        body: { name: "oracle-role", color: 0x336699 },
+        readBack: (id) => `/guilds/${ids.guild}/roles/${id}`,
+      },
+      {
+        method: "POST",
+        path: `/guilds/${ids.guild}/channels`,
+        body: { name: "oracle-chan", type: 0 },
+        readBack: (id) => `/channels/${id}`,
+      },
+      {
+        method: "POST",
+        path: `/channels/${ids.general}/messages`,
+        body: { content: "oracle hi" },
+        readBack: (id) => `/channels/${ids.general}/messages/${id}`,
+      },
+      {
+        method: "POST",
+        path: `/channels/${ids.general}/webhooks`,
+        body: { name: "oracle-hook" },
+        readBack: (id) => `/webhooks/${id}`,
+      },
+      {
+        method: "POST",
+        path: `/guilds/${ids.guild}/emojis`,
+        body: { name: "oracle_emoji", image: png },
+        readBack: (id) => `/guilds/${ids.guild}/emojis/${id}`,
+      },
       { method: "POST", path: `/channels/${ids.general}/invites`, body: {} },
       {
         method: "POST",
         path: `/guilds/${ids.guild}/scheduled-events`,
-        body: { name: "Oracle Event", privacy_level: 2, scheduled_start_time: startsAt, scheduled_end_time: endsAt, entity_type: 3, entity_metadata: { location: "somewhere" } },
+        body: {
+          name: "Oracle Event",
+          privacy_level: 2,
+          scheduled_start_time: startsAt,
+          scheduled_end_time: endsAt,
+          entity_type: 3,
+          entity_metadata: { location: "somewhere" },
+        },
         readBack: (id) => `/guilds/${ids.guild}/scheduled-events/${id}`,
       },
       {
         method: "POST",
         path: `/guilds/${ids.guild}/auto-moderation/rules`,
-        body: { name: "oracle-rule", event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: ["x"] }, actions: [{ type: 1 }] },
+        body: {
+          name: "oracle-rule",
+          event_type: 1,
+          trigger_type: 1,
+          trigger_metadata: { keyword_filter: ["x"] },
+          actions: [{ type: 1 }],
+        },
         readBack: (id) => `/guilds/${ids.guild}/auto-moderation/rules/${id}`,
       },
-      { method: "POST", path: `/channels/${ids.general}/threads`, body: { name: "oracle-thread", type: 11, auto_archive_duration: 1440 }, readBack: (id) => `/channels/${id}` },
+      {
+        method: "POST",
+        path: `/channels/${ids.general}/threads`,
+        body: { name: "oracle-thread", type: 11, auto_archive_duration: 1440 },
+        readBack: (id) => `/channels/${id}`,
+      },
       // A rich message exercises the embed + component + attachment serializers.
       {
         method: "POST",
         path: `/channels/${ids.general}/messages`,
         body: {
           content: "rich",
-          embeds: [{ title: "t", description: "d", color: 0xff0000, fields: [{ name: "f", value: "v", inline: true }], footer: { text: "ft" } }],
+          embeds: [
+            {
+              title: "t",
+              description: "d",
+              color: 0xff0000,
+              fields: [{ name: "f", value: "v", inline: true }],
+              footer: { text: "ft" },
+            },
+          ],
           components: [{ type: 1, components: [{ type: 2, style: 1, label: "btn", custom_id: "b1" }] }],
         },
         readBack: (id) => `/channels/${ids.general}/messages/${id}`,
@@ -171,7 +225,12 @@ describe("OpenAPI conformance (official discord-api-spec oracle)", () => {
       {
         method: "POST",
         path: `/applications/${ids.app}/commands`,
-        body: { name: "oracle-cmd", description: "an oracle command", type: 1, options: [{ type: 3, name: "opt", description: "an option", required: true }] },
+        body: {
+          name: "oracle-cmd",
+          description: "an oracle command",
+          type: 1,
+          options: [{ type: 3, name: "opt", description: "an option", required: true }],
+        },
         readBack: (id) => `/applications/${ids.app}/commands/${id}`,
       },
     ];
@@ -226,7 +285,11 @@ describe("OpenAPI conformance (official discord-api-spec oracle)", () => {
       ...(msgId ? [{ path: `/channels/${ids.general}/messages/${msgId}`, body: { content: "edited" } }] : []),
     ];
     for (const mod of modifies) {
-      const res = await app.request(api(mod.path), { method: "PATCH", headers: botHeaders(), body: JSON.stringify(mod.body) });
+      const res = await app.request(api(mod.path), {
+        method: "PATCH",
+        headers: botHeaders(),
+        body: JSON.stringify(mod.body),
+      });
       const body = await res.json().catch(() => null);
       record("PATCH", mod.path, res.status, body);
     }

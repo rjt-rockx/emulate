@@ -23,7 +23,7 @@ describe("discord channel webhooks", () => {
     expect(webhook.url).toContain(webhook.id);
 
     const list = await json<Array<{ id: string }>>(
-      await app.request(api(`/channels/${channelId}/webhooks`), { headers: botHeaders() })
+      await app.request(api(`/channels/${channelId}/webhooks`), { headers: botHeaders() }),
     );
     expect(list.some((w) => w.id === webhook.id)).toBe(true);
 
@@ -58,7 +58,7 @@ describe("discord channel webhooks", () => {
         method: "POST",
         headers: botHeaders(),
         body: JSON.stringify({ name: "tmp" }),
-      })
+      }),
     );
 
     const del = await app.request(api(`/webhooks/${webhook.id}/${webhook.token}`), { method: "DELETE" });

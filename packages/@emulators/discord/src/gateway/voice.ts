@@ -176,7 +176,8 @@ export class VoiceGatewayServer {
       }
       case VoiceOpcodes.SelectProtocol: {
         const d = (payload.d ?? {}) as { data?: { mode?: string } };
-        const mode = d.data?.mode && VOICE_ENCRYPTION_MODES.includes(d.data.mode) ? d.data.mode : VOICE_ENCRYPTION_MODES[0];
+        const mode =
+          d.data?.mode && VOICE_ENCRYPTION_MODES.includes(d.data.mode) ? d.data.mode : VOICE_ENCRYPTION_MODES[0];
         // Session Description carries the negotiated mode, the 32-byte transport secret_key, and
         // the selected DAVE protocol version (0 = no E2EE; the actual MLS/E2EE exchange is out of
         // scope, so the emulator reports version 0).

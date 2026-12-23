@@ -11,11 +11,13 @@ describe("webhook platform compatibility", () => {
   it("executes a GitHub-format webhook and creates a message", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ids(store);
-    const hook = await json<{ id: string; token: string }>(await app.request(api(`/channels/${general}/webhooks`), {
-      method: "POST",
-      headers: botHeaders(),
-      body: JSON.stringify({ name: "ci" }),
-    }));
+    const hook = await json<{ id: string; token: string }>(
+      await app.request(api(`/channels/${general}/webhooks`), {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ name: "ci" }),
+      }),
+    );
 
     const res = await app.request(api(`/webhooks/${hook.id}/${hook.token}/github?wait=true`), {
       method: "POST",
@@ -29,18 +31,24 @@ describe("webhook platform compatibility", () => {
   it("executes a Slack-format webhook (204 without wait)", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ids(store);
-    const hook = await json<{ id: string; token: string }>(await app.request(api(`/channels/${general}/webhooks`), {
-      method: "POST",
-      headers: botHeaders(),
-      body: JSON.stringify({ name: "slk" }),
-    }));
+    const hook = await json<{ id: string; token: string }>(
+      await app.request(api(`/channels/${general}/webhooks`), {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ name: "slk" }),
+      }),
+    );
     const res = await app.request(api(`/webhooks/${hook.id}/${hook.token}/slack`), {
       method: "POST",
       headers: botHeaders(),
       body: JSON.stringify({ text: "hello from slack" }),
     });
     expect(res.status).toBe(204);
-    expect(getDiscordStore(store).messages.findBy("channel_snowflake", general).some((m) => m.content === "hello from slack")).toBe(true);
+    expect(
+      getDiscordStore(store)
+        .messages.findBy("channel_snowflake", general)
+        .some((m) => m.content === "hello from slack"),
+    ).toBe(true);
   });
 });
 
@@ -74,7 +82,9 @@ describe("misc documented endpoints", () => {
     // Verify persistence: the incidents_data is now stored on the guild entity (not the side-channel).
     const ds = getDiscordStore(store);
     const guildEntity = ds.guilds.findOneBy("snowflake", guild)!;
-    expect((guildEntity.incidents_data as { invites_disabled_until: string } | undefined)?.invites_disabled_until).toBe(until);
+    expect((guildEntity.incidents_data as { invites_disabled_until: string } | undefined)?.invites_disabled_until).toBe(
+      until,
+    );
   });
 
   it("returns a widget png with the right content type", async () => {
@@ -103,7 +113,9 @@ describe("misc documented endpoints", () => {
       entity_type: 3,
       user_count: 0,
     });
-    const res = await app.request(api(`/guilds/${guild}/scheduled-events/${event.snowflake}/users`), { headers: botHeaders() });
+    const res = await app.request(api(`/guilds/${guild}/scheduled-events/${event.snowflake}/users`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     expect((await res.json()) as unknown[]).toEqual([]);
   });
@@ -122,11 +134,13 @@ describe("archived threads", () => {
   it("lists public archived threads under a channel", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ids(store);
-    const thread = await json<{ id: string }>(await app.request(api(`/channels/${general}/threads`), {
-      method: "POST",
-      headers: botHeaders(),
-      body: JSON.stringify({ name: "old-thread", type: 11 }),
-    }));
+    const thread = await json<{ id: string }>(
+      await app.request(api(`/channels/${general}/threads`), {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ name: "old-thread", type: 11 }),
+      }),
+    );
 
     // Archive it.
     await app.request(api(`/channels/${thread.id}`), {

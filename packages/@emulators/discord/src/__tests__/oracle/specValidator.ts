@@ -54,7 +54,13 @@ function responseValidator(specPath: string, method: string, status: number): Va
   // Pick the response object: exact status, then the NXX class, then `default`.
   const statusKey = String(status);
   const classKey = `${statusKey[0]}XX`;
-  const respKey = op.responses[statusKey] ? statusKey : op.responses[classKey] ? classKey : op.responses.default ? "default" : null;
+  const respKey = op.responses[statusKey]
+    ? statusKey
+    : op.responses[classKey]
+      ? classKey
+      : op.responses.default
+        ? "default"
+        : null;
   if (!respKey) return null;
 
   // The schema may live inline on the operation, or behind a `#/components/responses/*` $ref.
@@ -112,7 +118,10 @@ export function checkResponse(method: string, path: string, status: number, body
   const ok = validate(body);
   const errors = ok
     ? []
-    : (validate.errors ?? []).map((e) => `${e.instancePath || "(root)"} ${e.message ?? ""}${e.params && Object.keys(e.params).length ? " " + JSON.stringify(e.params) : ""}`);
+    : (validate.errors ?? []).map(
+        (e) =>
+          `${e.instancePath || "(root)"} ${e.message ?? ""}${e.params && Object.keys(e.params).length ? " " + JSON.stringify(e.params) : ""}`,
+      );
   return { matched: true, specPath, validated: true, errors };
 }
 
@@ -129,7 +138,12 @@ function deref(schema: JsonSchema): JsonSchema {
 export type IdResolver = (fieldName: string) => string | undefined;
 
 /** Generate a minimal value satisfying a (subset of) JSON Schema, for synthesizing request bodies. */
-function genFromSchema(raw: JsonSchema | undefined, depth: number, key: string | undefined, idFor: IdResolver | undefined): unknown {
+function genFromSchema(
+  raw: JsonSchema | undefined,
+  depth: number,
+  key: string | undefined,
+  idFor: IdResolver | undefined,
+): unknown {
   if (!raw || depth > 6) return undefined;
   const schema = deref(raw);
   if (Array.isArray(schema.enum)) return schema.enum.find((v) => v !== null);
@@ -171,13 +185,17 @@ function genFromSchema(raw: JsonSchema | undefined, depth: number, key: string |
       return out;
     }
     default:
-      return type === undefined && schema.properties ? genFromSchema({ ...schema, type: "object" }, depth, key, idFor) : undefined;
+      return type === undefined && schema.properties
+        ? genFromSchema({ ...schema, type: "object" }, depth, key, idFor)
+        : undefined;
   }
 }
 
 /** Synthesize a minimal valid JSON request body for an operation, or null when it has none. */
 export function generateRequestBody(specPath: string, method: string, idFor?: IdResolver): unknown {
-  const op = spec.paths[specPath]?.[method.toLowerCase()] as { requestBody?: { content?: Record<string, { schema?: JsonSchema }> } } | undefined;
+  const op = spec.paths[specPath]?.[method.toLowerCase()] as
+    | { requestBody?: { content?: Record<string, { schema?: JsonSchema }> } }
+    | undefined;
   const schema = op?.requestBody?.content?.["application/json"]?.schema;
   if (!schema) return null;
   return genFromSchema(schema, 0, undefined, idFor);
@@ -247,10 +265,18 @@ function responseSchema(specPath: string, method: string, status: number): JsonS
   if (!op) return null;
   const statusKey = String(status);
   const classKey = `${statusKey[0]}XX`;
-  const respKey = op.responses[statusKey] ? statusKey : op.responses[classKey] ? classKey : op.responses.default ? "default" : null;
+  const respKey = op.responses[statusKey]
+    ? statusKey
+    : op.responses[classKey]
+      ? classKey
+      : op.responses.default
+        ? "default"
+        : null;
   if (!respKey) return null;
   const resp = op.responses[respKey];
-  const basePointer = resp.$ref ? resp.$ref.replace(/^#/, "") : `/paths/${ptr(specPath)}/${method.toLowerCase()}/responses/${ptr(respKey)}`;
+  const basePointer = resp.$ref
+    ? resp.$ref.replace(/^#/, "")
+    : `/paths/${ptr(specPath)}/${method.toLowerCase()}/responses/${ptr(respKey)}`;
   const schema = resolvePointer(`${basePointer}/content/${ptr("application/json")}/schema`);
   return schema === undefined ? null : (schema as JsonSchema);
 }

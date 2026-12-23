@@ -1,0 +1,123 @@
+---
+title: "Google API"
+navTitle: "Google"
+---
+
+OAuth 2.0, OpenID Connect, and mutable Google Workspace-style surfaces for local inbox, calendar, and drive flows.
+
+## OAuth & OpenID Connect
+
+- `GET /o/oauth2/v2/auth` - authorization endpoint
+- `POST /oauth2/token` - token exchange
+- `GET /oauth2/v2/userinfo` - get user info
+- `GET /.well-known/openid-configuration` - OIDC discovery document
+- `GET /oauth2/v3/certs` - JSON Web Key Set (JWKS) with the RSA public key for ID token verification
+
+Google ID tokens are RS256-signed JWTs. The discovery document advertises RS256, and the JWKS endpoint returns the matching RSA public key used to verify issued tokens.
+
+Google authentication is permissive by default for local bearer-token workflows. Set `google.strict_scopes: true` in seed config to require emulator-issued, unexpired access tokens on Gmail, Calendar, Drive, and userinfo routes. Invalid credentials return `401 UNAUTHENTICATED`; missing method scopes return `403` with `insufficientPermissions`. Strict mode distinguishes read, write, send, settings, and metadata scopes, and userinfo includes only granted identity claims. Revoking an access or refresh token invalidates the linked access and refresh credentials. Discovery, signing keys, and the sign-in page remain public. This mode checks method scopes; resource-specific grants such as `drive.file` and Gmail add-on scopes are not modeled.
+
+## Gmail
+
+- `GET /gmail/v1/users/:userId/profile` - mailbox profile (`emailAddress`, `messagesTotal`, `threadsTotal`, current `historyId`)
+- `GET /gmail/v1/users/:userId/messages` - list messages (`q`, `labelIds`, `maxResults`, `pageToken`)
+- `GET /gmail/v1/users/:userId/messages/:id` - get message (`full`, `metadata`, `minimal`, `raw` formats)
+- `GET /gmail/v1/users/:userId/messages/:messageId/attachments/:id` - get attachment
+- `POST /gmail/v1/users/:userId/messages/send` - send message (raw MIME or structured fields)
+- `POST /gmail/v1/users/:userId/messages/import` - import inbox mail
+- `POST /gmail/v1/users/:userId/messages` - insert a message directly
+- `POST /gmail/v1/users/:userId/messages/:id/modify` - add/remove labels
+- `POST /gmail/v1/users/:userId/messages/batchModify` - batch label changes
+- `POST /gmail/v1/users/:userId/messages/:id/trash` - trash message
+- `POST /gmail/v1/users/:userId/messages/:id/untrash` - untrash message
+
+## Gmail Drafts
+
+- `GET /gmail/v1/users/:userId/drafts` - list drafts
+- `POST /gmail/v1/users/:userId/drafts` - create draft
+- `GET /gmail/v1/users/:userId/drafts/:id` - get draft
+- `PUT /gmail/v1/users/:userId/drafts/:id` - update draft
+- `POST /gmail/v1/users/:userId/drafts/:id/send` - send draft
+- `DELETE /gmail/v1/users/:userId/drafts/:id` - delete draft
+
+## Gmail Threads
+
+- `GET /gmail/v1/users/:userId/threads` - list threads
+- `GET /gmail/v1/users/:userId/threads/:id` - get thread
+- `POST /gmail/v1/users/:userId/threads/:id/modify` - add/remove labels across a thread
+
+## Gmail Labels
+
+- `GET /gmail/v1/users/:userId/labels` - list labels
+- `POST /gmail/v1/users/:userId/labels` - create label
+- `PATCH /gmail/v1/users/:userId/labels/:id` - update label
+- `DELETE /gmail/v1/users/:userId/labels/:id` - delete label
+
+## Gmail History & Push
+
+- `GET /gmail/v1/users/:userId/history` - list history changes
+- `POST /gmail/v1/users/:userId/watch` - set up push notifications
+- `POST /gmail/v1/users/:userId/stop` - stop push notifications
+
+## Gmail Settings
+
+- `GET /gmail/v1/users/:userId/settings/filters` - list filters
+- `POST /gmail/v1/users/:userId/settings/filters` - create filter
+- `DELETE /gmail/v1/users/:userId/settings/filters/:id` - delete filter
+- `GET /gmail/v1/users/:userId/settings/forwardingAddresses` - list forwarding addresses
+- `GET /gmail/v1/users/:userId/settings/sendAs` - list send-as aliases
+
+## Calendar
+
+Calendar events support single-event reads, partial `PATCH` updates, and full `PUT` replacements.
+Fields you omit from a `PATCH` keep their current values, while `PUT` replaces the whole event and
+requires `start` and `end`. Creation accepts a client event ID of 5 to 1024 base32hex characters
+(lowercase `a` to `v` and digits `0` to `9`); an ID already used in the same calendar returns 409,
+and the same ID may be used in a different calendar. Event writes advance `updated` and `etag`.
+Gzip request bodies are decoded up to 2 MiB, and `POST` with `X-HTTP-Method-Override: PATCH` updates
+an event. Recurring event writes return 400 because recurrence expansion and the instances API are
+not supported.
+
+Event lists return `updated` and a final-page `nextSyncToken`. Send `syncToken` to receive only the
+events that changed since then, including a minimal `{ id, status: "cancelled" }` record for each
+deleted event. A sync token belongs to one user and calendar, so replaying it anywhere else returns
+410 `fullSyncRequired`. Tokens cannot be combined with `iCalUID`, `orderBy`,
+`privateExtendedProperty`, `q`, `sharedExtendedProperty`, `timeMin`, `timeMax`, `updatedMin`, or
+`showDeleted=false`, which return 400. The change log keeps at most 1,000 entries and 32 MiB per
+calendar; a change that no longer fits expires older tokens with 410 so clients fall back to a full
+sync. Reset expires every token.
+
+Watch channels push changes to a local callback. `POST /calendar/v3/calendars/:calendarId/events/watch`
+accepts a channel `id` of up to 64 characters, `type` `web_hook` or `webhook`, an `address`, an optional
+`token` of up to 256 characters, and an optional `expiration` in milliseconds or `params.ttl` in seconds,
+capped at seven days. Registration returns an `api#channel` and sends one `sync` notification; every
+committed create, update, or delete then sends an `exists` notification with the `X-Goog-*` headers plus
+the expiration or token headers when set. Callback addresses must be absolute URLs without embedded
+credentials. Remote callbacks require HTTPS, and loopback, private, carrier-grade NAT, link-local,
+unique-local, and metadata addresses are refused by default. To reach a local or private receiver, list
+its exact `scheme://host:port` origin in `google.calendar_watch_allowed_origins`; the emulator re-checks
+that allowlist on every delivery, so removing an origin stops later notifications.
+Delivery waits for the receiver with a five second timeout and no retries, and a failure is recorded
+without undoing the write.
+`POST /calendar/v3/channels/stop` requires the matching `id` and `resourceId` and ends delivery.
+
+- `GET /discovery/v1/apis/calendar/v3/rest` - public Calendar v3 REST discovery document
+- `GET /calendar/v3/users/:userId/calendarList` - list calendars
+- `GET /calendar/v3/calendars/:calendarId/events` - list events
+- `POST /calendar/v3/calendars/:calendarId/events` - create event
+- `GET /calendar/v3/calendars/:calendarId/events/:eventId` - read an event
+- `PATCH /calendar/v3/calendars/:calendarId/events/:eventId` - update supplied event fields
+- `PUT /calendar/v3/calendars/:calendarId/events/:eventId` - replace an event
+- `DELETE /calendar/v3/calendars/:calendarId/events/:eventId` - delete event
+- `POST /calendar/v3/calendars/:calendarId/events/watch` - watch events with a callback channel
+- `POST /calendar/v3/channels/stop` - stop a watch channel
+- `POST /calendar/v3/freeBusy` - query free/busy
+
+## Drive
+
+- `GET /drive/v3/files` - list files
+- `GET /drive/v3/files/:fileId` - get file metadata
+- `POST /drive/v3/files` - create file metadata
+- `PATCH /drive/v3/files/:fileId` - update file metadata
+- `PUT /drive/v3/files/:fileId` - update file content
+- `POST /upload/drive/v3/files` - upload file

@@ -11,7 +11,9 @@ export interface S3Bucket extends Entity {
 export interface S3Object extends Entity {
   bucket_name: string;
   key: string;
-  body: string;
+  body_base64?: string;
+  /** Legacy snapshots may contain UTF-8 object data in this field. */
+  body?: string;
   content_type: string;
   content_length: number;
   etag: string;
@@ -60,4 +62,19 @@ export interface IamRole extends Entity {
   path: string;
   assume_role_policy_document: string;
   description: string;
+}
+
+export interface KmsKey extends Entity {
+  key_id: string;
+  arn: string;
+  description: string;
+  /** Base64 AES-256 key material that encrypts this key's ciphertext blobs. */
+  key_material: string;
+  key_material_id: string;
+}
+
+export interface KmsAlias extends Entity {
+  alias_name: string;
+  alias_arn: string;
+  target_key_id: string;
 }

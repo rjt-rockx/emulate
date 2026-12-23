@@ -59,7 +59,10 @@ function prunableMembers(
 function parseIncludeRoles(value: string | string[] | undefined): string[] {
   if (!value) return [];
   if (Array.isArray(value)) return value;
-  return value.split(",").map((s) => s.trim()).filter(Boolean);
+  return value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 export function guildMiscRoutes(ctx: DiscordRouteContext): void {
@@ -72,15 +75,19 @@ export function guildMiscRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/guilds/:guildId/regions", (c) => {
-    const _g = requireBot(c, store); if (_g instanceof Response) return _g;
+    const _g = requireBot(c, store);
+    if (_g instanceof Response) return _g;
     return c.json(VOICE_REGIONS);
   });
 
   // Get Guild Prune Count: report (don't remove) the number of role-less inactive members.
   app.get("/api/v:version/guilds/:guildId/prune", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const includeRoles = parseIncludeRoles(c.req.query("include_roles"));
     const daysRaw = Number(c.req.query("days"));
     const days = Number.isFinite(daysRaw) && daysRaw > 0 ? daysRaw : 7;
@@ -92,9 +99,12 @@ export function guildMiscRoutes(ctx: DiscordRouteContext): void {
   // removed member and recording a single MEMBER_PRUNE audit entry with delete_member_days /
   // members_removed in its options. `compute_prune_count: false` forces `pruned` to null.
   app.post("/api/v:version/guilds/:guildId/prune", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     const body = (await c.req.json().catch(() => ({}))) as {
       days?: number;
       compute_prune_count?: boolean;
@@ -136,9 +146,12 @@ export function guildMiscRoutes(ctx: DiscordRouteContext): void {
   // Get Guild Vanity URL: a partial invite object ({ code, uses }). `code` is null when no vanity
   // url is set; `uses` reflects the stored vanity usage count.
   app.get("/api/v:version/guilds/:guildId/vanity-url", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
-    const guild = requireGuild(c, ds, guildId); if (guild instanceof Response) return guild;
+    const guild = requireGuild(c, ds, guildId);
+    if (guild instanceof Response) return guild;
     // The emulator does not track vanity-invite redemptions, so uses is always 0.
     return c.json({ code: guild.vanity_url_code ?? null, uses: 0 });
   });
@@ -148,9 +161,14 @@ export function guildMiscRoutes(ctx: DiscordRouteContext): void {
   // referenced actor/target users hydrated and the documented entity arrays populated. Supports
   // the action_type / user_id / before / after / limit query filters.
   app.get("/api/v:version/guilds/:guildId/audit-logs", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
-    { const _g = requireGuild(c, ds, guildId); if (_g instanceof Response) return _g; }
+    {
+      const _g = requireGuild(c, ds, guildId);
+      if (_g instanceof Response) return _g;
+    }
 
     // A1: Require VIEW_AUDIT_LOG permission.
     const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ViewAuditLog, { guildId });
@@ -166,9 +184,7 @@ export function guildMiscRoutes(ctx: DiscordRouteContext): void {
     let entries = ds.auditLog.findBy("guild_snowflake", guildId).slice();
     // `after` yields ascending (oldest first); otherwise descending (newest first).
     const ascending = afterFilter !== undefined && beforeFilter === undefined;
-    entries.sort((a, b) =>
-      BigInt(a.snowflake) < BigInt(b.snowflake) ? (ascending ? -1 : 1) : ascending ? 1 : -1,
-    );
+    entries.sort((a, b) => (BigInt(a.snowflake) < BigInt(b.snowflake) ? (ascending ? -1 : 1) : ascending ? 1 : -1));
     if (actionTypeFilter !== undefined) entries = entries.filter((e) => e.action_type === Number(actionTypeFilter));
     if (userIdFilter !== undefined) entries = entries.filter((e) => e.user_snowflake === userIdFilter);
     if (beforeFilter !== undefined) entries = entries.filter((e) => BigInt(e.snowflake) < BigInt(beforeFilter));

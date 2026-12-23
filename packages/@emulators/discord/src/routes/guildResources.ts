@@ -1,9 +1,5 @@
 import type { DiscordRouteContext } from "../context.js";
-import type {
-  APIGuildScheduledEvent,
-  APIGuildScheduledEventUser,
-  APIStickerPack,
-} from "discord-api-types/v10";
+import type { APIGuildScheduledEvent, APIGuildScheduledEventUser, APIStickerPack } from "discord-api-types/v10";
 import { getDiscordStore, type DiscordStore } from "../store.js";
 import {
   unauthorized,
@@ -150,11 +146,7 @@ function isExternalLocation(meta: unknown): meta is { location: string } {
  * Validate the entity_type field-requirement matrix for a create body. Returns a 50035 response
  * if the body violates the requirements, otherwise null.
  */
-function validateEntityMatrix(
-  c: Context<AppEnv>,
-  entityType: number,
-  body: Record<string, unknown>,
-): Response | null {
+function validateEntityMatrix(c: Context<AppEnv>, entityType: number, body: Record<string, unknown>): Response | null {
   if (entityType === ENTITY_EXTERNAL) {
     // EXTERNAL: channel_id must be null/absent, entity_metadata.location required, scheduled_end_time required.
     if (!isExternalLocation(body.entity_metadata)) {
@@ -214,8 +206,10 @@ function callerHasExpressionPermission(
   if (!permissionsEnforced(store)) return true;
   if (!userSnowflake) return false;
   const perms = computeGuildPermissions(ds, userSnowflake, guildId);
-  return hasPermission(perms, PermissionFlags.CreateGuildExpressions) ||
-         hasPermission(perms, PermissionFlags.ManageGuildExpressions);
+  return (
+    hasPermission(perms, PermissionFlags.CreateGuildExpressions) ||
+    hasPermission(perms, PermissionFlags.ManageGuildExpressions)
+  );
 }
 
 /** Serialize an event, refreshing user_count from the subscriber model. */
@@ -293,14 +287,18 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
 
   // ----- Stickers -----
   app.get("/api/v:version/guilds/:guildId/stickers", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const includeUser = callerHasExpressionPermission(auth.user?.snowflake, guildId, ds, store);
     return c.json(ds.stickers.findBy("guild_snowflake", guildId).map((s) => toAPISticker(s, ds, includeUser)));
   });
 
   app.get("/api/v:version/guilds/:guildId/stickers/:stickerId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const sticker = ds.stickers.findOneBy("snowflake", c.req.param("stickerId"));
     if (!sticker || sticker.guild_snowflake !== guildId) return notFound(c);
@@ -328,7 +326,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
     });
 
   app.post("/api/v:version/guilds/:guildId/stickers", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     if (!ds.guilds.findOneBy("snowflake", guildId)) return notFound(c);
     const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, unknown>;
@@ -378,7 +378,7 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
 
     // S3: per-guild sticker slot cap (5 free + boost tier slots → enforce ≥5).
     const guild = ds.guilds.findOneBy("snowflake", guildId)!;
-    const premiumTier: number = (guild as unknown as Record<string, unknown>).premium_tier as number ?? 0;
+    const premiumTier: number = ((guild as unknown as Record<string, unknown>).premium_tier as number) ?? 0;
     const SLOT_CAPS = [5, 15, 30, 60];
     const slotCap = SLOT_CAPS[Math.min(premiumTier, 3)];
     const existingStickers = ds.stickers.findBy("guild_snowflake", guildId);
@@ -410,7 +410,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.patch("/api/v:version/guilds/:guildId/stickers/:stickerId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const sticker = ds.stickers.findOneBy("snowflake", c.req.param("stickerId"));
     if (!sticker || sticker.guild_snowflake !== c.req.param("guildId")) return notFound(c);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -451,7 +453,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/guilds/:guildId/stickers/:stickerId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const sticker = ds.stickers.findOneBy("snowflake", c.req.param("stickerId"));
     if (!sticker || sticker.guild_snowflake !== c.req.param("guildId")) return notFound(c);
     const guildId = sticker.guild_snowflake;
@@ -475,7 +479,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
   };
 
   app.get("/api/v:version/guilds/:guildId/scheduled-events", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const withCount = boolQuery(c, "with_user_count");
     return c.json(
       ds.scheduledEvents.findBy("guild_snowflake", c.req.param("guildId")).map((e) => {
@@ -487,7 +493,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.post("/api/v:version/guilds/:guildId/scheduled-events", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     if (!ds.guilds.findOneBy("snowflake", guildId)) return notFound(c);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -537,7 +545,8 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
     }
 
     // STAGE/VOICE force entity_metadata to null; EXTERNAL keeps the provided location metadata.
-    const entityMetadata = isExternal && isExternalLocation(body.entity_metadata) ? { location: body.entity_metadata.location } : null;
+    const entityMetadata =
+      isExternal && isExternalLocation(body.entity_metadata) ? { location: body.entity_metadata.location } : null;
 
     // G2: Strip non-settable recurrence_rule fields.
     const sanitizedRecurrenceRule = sanitizeRecurrenceRule(body.recurrence_rule);
@@ -561,7 +570,12 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
       image: typeof body.image === "string" ? body.image : null,
     });
     const payload = serializeEvent(event, ds);
-    bus.publish({ t: "GUILD_SCHEDULED_EVENT_CREATE", guildId, requiredIntents: Intents.GuildScheduledEvents, d: payload });
+    bus.publish({
+      t: "GUILD_SCHEDULED_EVENT_CREATE",
+      guildId,
+      requiredIntents: Intents.GuildScheduledEvents,
+      d: payload,
+    });
     recordAudit(ds, bus, {
       guildSnowflake: guildId,
       actionType: AuditLogEvent.GuildScheduledEventCreate,
@@ -574,7 +588,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/guilds/:guildId/scheduled-events/:eventId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const event = ds.scheduledEvents.findOneBy("snowflake", c.req.param("eventId"));
     if (!event || event.guild_snowflake !== c.req.param("guildId")) return unknownScheduledEvent(c);
     const payload = serializeEvent(event, ds);
@@ -583,7 +599,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.patch("/api/v:version/guilds/:guildId/scheduled-events/:eventId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const event = ds.scheduledEvents.findOneBy("snowflake", c.req.param("eventId"));
     if (!event || event.guild_snowflake !== c.req.param("guildId")) return unknownScheduledEvent(c);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -669,9 +687,10 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
       } else if (body.channel_id === null) patch.channel_snowflake = null;
       // entity_metadata is silently discarded for non-EXTERNAL events when no type change.
       if (body.entity_metadata !== undefined) {
-        patch.entity_metadata = targetEntityType === ENTITY_EXTERNAL && isExternalLocation(body.entity_metadata)
-          ? { location: body.entity_metadata.location }
-          : null;
+        patch.entity_metadata =
+          targetEntityType === ENTITY_EXTERNAL && isExternalLocation(body.entity_metadata)
+            ? { location: body.entity_metadata.location }
+            : null;
       }
     }
     if (typeof body.image === "string") patch.image = body.image;
@@ -705,7 +724,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/guilds/:guildId/scheduled-events/:eventId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const event = ds.scheduledEvents.findOneBy("snowflake", c.req.param("eventId"));
     if (!event || event.guild_snowflake !== c.req.param("guildId")) return unknownScheduledEvent(c);
     const payload = serializeEvent(event, ds);
@@ -738,7 +759,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
   // ----- Scheduled Event Exceptions (overrides for a single recurring occurrence) -----
   // POST: create an exception. Requires `original_scheduled_start_time` (the occurrence to override).
   app.post("/api/v:version/guilds/:guildId/scheduled-events/:eventId/exceptions", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
     const event = ds.scheduledEvents.findOneBy("snowflake", c.req.param("eventId"));
     if (!event || event.guild_snowflake !== guildId) return unknownScheduledEvent(c);
@@ -760,7 +783,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
 
   // PATCH: modify an existing exception's overridden times / canceled flag.
   app.patch("/api/v:version/guilds/:guildId/scheduled-events/:eventId/exceptions/:exceptionId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
     const event = ds.scheduledEvents.findOneBy("snowflake", c.req.param("eventId"));
     if (!event || event.guild_snowflake !== guildId) return unknownScheduledEvent(c);
@@ -768,7 +793,8 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
     if (!ex || ex.event_snowflake !== event.snowflake) return notFound(c);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const patch: Partial<DiscordScheduledEventException> = {};
-    if (body.scheduled_start_time !== undefined) patch.scheduled_start_time = body.scheduled_start_time as string | null;
+    if (body.scheduled_start_time !== undefined)
+      patch.scheduled_start_time = body.scheduled_start_time as string | null;
     if (body.scheduled_end_time !== undefined) patch.scheduled_end_time = body.scheduled_end_time as string | null;
     if (body.is_canceled !== undefined) patch.is_canceled = body.is_canceled as boolean | null;
     ds.scheduledEventExceptions.update(ex.id, patch);
@@ -777,7 +803,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
 
   // DELETE: remove an exception (the occurrence reverts to the recurrence rule).
   app.delete("/api/v:version/guilds/:guildId/scheduled-events/:eventId/exceptions/:exceptionId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
     const event = ds.scheduledEvents.findOneBy("snowflake", c.req.param("eventId"));
     if (!event || event.guild_snowflake !== guildId) return unknownScheduledEvent(c);
@@ -790,7 +818,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
   // ----- Get Guild Scheduled Event Users -----
   // Subscriber counts for an event (literal `/users/counts`, registered before `/users`).
   app.get("/api/v:version/guilds/:guildId/scheduled-events/:eventId/users/counts", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
     const event = ds.scheduledEvents.findOneBy("snowflake", c.req.param("eventId"));
     if (!event || event.guild_snowflake !== guildId) return unknownScheduledEvent(c);
@@ -799,7 +829,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/guilds/:guildId/scheduled-events/:eventId/users", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
     const event = ds.scheduledEvents.findOneBy("snowflake", c.req.param("eventId"));
     if (!event || event.guild_snowflake !== guildId) return unknownScheduledEvent(c);
@@ -834,7 +866,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
 
   // ----- Subscribe / unsubscribe (PUT/DELETE .../users/@me) -----
   app.put("/api/v:version/guilds/:guildId/scheduled-events/:eventId/users/@me", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const event = ds.scheduledEvents.findOneBy("snowflake", c.req.param("eventId"));
     if (!event || event.guild_snowflake !== guildId) return unknownScheduledEvent(c);
@@ -862,7 +896,9 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/guilds/:guildId/scheduled-events/:eventId/users/@me", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const event = ds.scheduledEvents.findOneBy("snowflake", c.req.param("eventId"));
     if (!event || event.guild_snowflake !== guildId) return unknownScheduledEvent(c);

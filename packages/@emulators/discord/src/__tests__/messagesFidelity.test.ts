@@ -7,7 +7,11 @@ function chan(store: ReturnType<typeof createDiscordTestApp>["store"]): string {
 }
 
 async function post(app: ReturnType<typeof createDiscordTestApp>["app"], channel: string, body: unknown) {
-  const res = await app.request(api(`/channels/${channel}/messages`), { method: "POST", headers: botHeaders(), body: JSON.stringify(body) });
+  const res = await app.request(api(`/channels/${channel}/messages`), {
+    method: "POST",
+    headers: botHeaders(),
+    body: JSON.stringify(body),
+  });
   return res.json() as Promise<Record<string, unknown>>;
 }
 
@@ -58,7 +62,10 @@ describe("message fidelity", () => {
     const { app, store } = createDiscordTestApp();
     const channel = chan(store);
     const form = new FormData();
-    form.append("payload_json", JSON.stringify({ content: "see attached", attachments: [{ id: "0", description: "a greeting" }] }));
+    form.append(
+      "payload_json",
+      JSON.stringify({ content: "see attached", attachments: [{ id: "0", description: "a greeting" }] }),
+    );
     form.append("files[0]", new Blob(["hello world"], { type: "text/plain" }), "hello.txt");
     const res = await app.request(api(`/channels/${channel}/messages`), {
       method: "POST",
@@ -66,7 +73,10 @@ describe("message fidelity", () => {
       body: form,
     });
     expect(res.status).toBe(200);
-    const msg = await json<{ content: string; attachments: Array<{ id: string; filename: string; content_type: string; description?: string; url: string }> }>(res);
+    const msg = await json<{
+      content: string;
+      attachments: Array<{ id: string; filename: string; content_type: string; description?: string; url: string }>;
+    }>(res);
     expect(msg.content).toBe("see attached");
     expect(msg.attachments).toHaveLength(1);
     expect(msg.attachments[0].filename).toBe("hello.txt");
@@ -78,7 +88,11 @@ describe("message fidelity", () => {
   it("rejects an empty message with 50006", async () => {
     const { app, store } = createDiscordTestApp();
     const channel = chan(store);
-    const res = await app.request(api(`/channels/${channel}/messages`), { method: "POST", headers: botHeaders(), body: JSON.stringify({}) });
+    const res = await app.request(api(`/channels/${channel}/messages`), {
+      method: "POST",
+      headers: botHeaders(),
+      body: JSON.stringify({}),
+    });
     expect(res.status).toBe(400);
     expect((await json<{ code: number }>(res)).code).toBe(50006);
   });
@@ -86,17 +100,21 @@ describe("message fidelity", () => {
   it("webhook execute honors a custom username and avatar", async () => {
     const { app, store } = createDiscordTestApp();
     const channel = chan(store);
-    const hook = (await (await app.request(api(`/channels/${channel}/webhooks`), {
-      method: "POST",
-      headers: botHeaders(),
-      body: JSON.stringify({ name: "default-name" }),
-    })).json()) as { id: string; token: string };
+    const hook = (await (
+      await app.request(api(`/channels/${channel}/webhooks`), {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ name: "default-name" }),
+      })
+    ).json()) as { id: string; token: string };
 
-    const msg = (await (await app.request(api(`/webhooks/${hook.id}/${hook.token}?wait=true`), {
-      method: "POST",
-      headers: botHeaders(),
-      body: JSON.stringify({ content: "via hook", username: "Custom Bot", avatar_url: "http://example/a.png" }),
-    })).json()) as { author: { username: string; avatar: string | null; bot: boolean } };
+    const msg = (await (
+      await app.request(api(`/webhooks/${hook.id}/${hook.token}?wait=true`), {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ content: "via hook", username: "Custom Bot", avatar_url: "http://example/a.png" }),
+      })
+    ).json()) as { author: { username: string; avatar: string | null; bot: boolean } };
 
     expect(msg.author.username).toBe("Custom Bot");
     expect(msg.author.avatar).toBe("http://example/a.png");

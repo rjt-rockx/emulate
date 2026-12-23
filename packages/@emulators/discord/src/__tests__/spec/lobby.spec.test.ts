@@ -40,16 +40,13 @@ function setup() {
   };
 }
 
-async function createLobby(
-  app: ReturnType<typeof createDiscordTestApp>["app"],
-  body: Record<string, unknown> = {},
-) {
+async function createLobby(app: ReturnType<typeof createDiscordTestApp>["app"], body: Record<string, unknown> = {}) {
   const res = await app.request(api("/lobbies"), {
     method: "POST",
     headers: botHeaders(),
     body: JSON.stringify(body),
   });
-  return { res, lobby: await json(res)};
+  return { res, lobby: await json(res) };
 }
 
 describe("lobby.mdx — Lobby & Lobby Member object", () => {
@@ -193,7 +190,9 @@ describe("lobby.mdx — Members (add / bulk / remove / leave)", () => {
       body: JSON.stringify({ metadata: { team: "blue" } }),
     });
     expect(((await update.json()) as { metadata: Record<string, string> }).metadata.team).toBe("blue");
-    const all = ds.lobbyMembers.findBy("lobby_snowflake", lobby.id as string).filter((x) => x.user_snowflake === u.snowflake);
+    const all = ds.lobbyMembers
+      .findBy("lobby_snowflake", lobby.id as string)
+      .filter((x) => x.user_snowflake === u.snowflake);
     expect(all.length).toBe(1);
   });
 
@@ -386,7 +385,15 @@ describe("lobby.mdx — Lobby messages (membership-gated)", () => {
     const { app, ds } = setup();
     // Create lobby with a specific member, outsider is NOT that member.
     const u = createUser(ds, { username: "lobby-owner-msg" });
-    createToken(ds, { token: "owner_bearer_msg", type: "bearer", userSnowflake: u.snowflake, applicationSnowflake: null, scopes: [], expiresAt: new Date(Date.now() + 1e9).toISOString(), refreshToken: null });
+    createToken(ds, {
+      token: "owner_bearer_msg",
+      type: "bearer",
+      userSnowflake: u.snowflake,
+      applicationSnowflake: null,
+      scopes: [],
+      expiresAt: new Date(Date.now() + 1e9).toISOString(),
+      refreshToken: null,
+    });
     const join = await app.request(api("/lobbies"), {
       method: "PUT",
       headers: bearerHeaders("owner_bearer_msg"),
@@ -418,7 +425,9 @@ describe("lobby.mdx — Lobby messages (membership-gated)", () => {
         body: JSON.stringify({ content }),
       });
     }
-    const res = await app.request(api(`/lobbies/${lobby.id}/messages?limit=2`), { headers: bearerHeaders("outsider_bearer") });
+    const res = await app.request(api(`/lobbies/${lobby.id}/messages?limit=2`), {
+      headers: bearerHeaders("outsider_bearer"),
+    });
     expect(res.status).toBe(200);
     const messages = await json<Array<{ content: string }>>(res);
     expect(messages.length).toBe(2);
@@ -428,7 +437,15 @@ describe("lobby.mdx — Lobby messages (membership-gated)", () => {
   it("a non-member is forbidden from listing messages", async () => {
     const { app, ds } = setup();
     const u = createUser(ds, { username: "lobby-lister" });
-    createToken(ds, { token: "lister_bearer", type: "bearer", userSnowflake: u.snowflake, applicationSnowflake: null, scopes: [], expiresAt: new Date(Date.now() + 1e9).toISOString(), refreshToken: null });
+    createToken(ds, {
+      token: "lister_bearer",
+      type: "bearer",
+      userSnowflake: u.snowflake,
+      applicationSnowflake: null,
+      scopes: [],
+      expiresAt: new Date(Date.now() + 1e9).toISOString(),
+      refreshToken: null,
+    });
     const join = await app.request(api("/lobbies"), {
       method: "PUT",
       headers: bearerHeaders("lister_bearer"),
@@ -534,7 +551,15 @@ describe("lobby.mdx — Channel invites (membership + linked channel)", () => {
     // L10: Create lobby with outsider (a member), set CanLinkLobby, link channel.
     // Outsider IS a member but we test a different user who is NOT a member.
     const nonMember = createUser(ds, { username: "non-member-invite" });
-    createToken(ds, { token: "nonmember_bearer", type: "bearer", userSnowflake: nonMember.snowflake, applicationSnowflake: null, scopes: [], expiresAt: new Date(Date.now() + 1e9).toISOString(), refreshToken: null });
+    createToken(ds, {
+      token: "nonmember_bearer",
+      type: "bearer",
+      userSnowflake: nonMember.snowflake,
+      applicationSnowflake: null,
+      scopes: [],
+      expiresAt: new Date(Date.now() + 1e9).toISOString(),
+      refreshToken: null,
+    });
     const join = await app.request(api("/lobbies"), {
       method: "PUT",
       headers: bearerHeaders("outsider_bearer"),
@@ -542,7 +567,9 @@ describe("lobby.mdx — Channel invites (membership + linked channel)", () => {
     });
     const lobby = (await join.json()) as { id: string };
     // Grant outsider CanLinkLobby and link channel.
-    const member = ds.lobbyMembers.findBy("lobby_snowflake", lobby.id).find((m) => m.user_snowflake === ds.users.findOneBy("username", "outsider")!.snowflake)!;
+    const member = ds.lobbyMembers
+      .findBy("lobby_snowflake", lobby.id)
+      .find((m) => m.user_snowflake === ds.users.findOneBy("username", "outsider")!.snowflake)!;
     ds.lobbyMembers.update(member.id, { flags: CAN_LINK_LOBBY });
     await app.request(api(`/lobbies/${lobby.id}/channel-linking`), {
       method: "PATCH",
@@ -637,7 +664,9 @@ describe("lobby.mdx — Channel invites (membership + linked channel)", () => {
     });
     const lobby = (await join.json()) as { id: string };
     const outsiderUser = ds.users.findOneBy("username", "outsider")!;
-    const memberRecord = ds.lobbyMembers.findBy("lobby_snowflake", lobby.id).find((m) => m.user_snowflake === outsiderUser.snowflake)!;
+    const memberRecord = ds.lobbyMembers
+      .findBy("lobby_snowflake", lobby.id)
+      .find((m) => m.user_snowflake === outsiderUser.snowflake)!;
     ds.lobbyMembers.update(memberRecord.id, { flags: CAN_LINK_LOBBY });
     await app.request(api(`/lobbies/${lobby.id}/channel-linking`), {
       method: "PATCH",
@@ -801,7 +830,9 @@ describe("lobby.mdx — L8: invite endpoints return only { code } (no lobby_id)"
     });
     const lobby = (await join.json()) as { id: string };
     const outsiderUser = ds.users.findOneBy("username", "outsider")!;
-    const memberRecord = ds.lobbyMembers.findBy("lobby_snowflake", lobby.id).find((m) => m.user_snowflake === outsiderUser.snowflake)!;
+    const memberRecord = ds.lobbyMembers
+      .findBy("lobby_snowflake", lobby.id)
+      .find((m) => m.user_snowflake === outsiderUser.snowflake)!;
     ds.lobbyMembers.update(memberRecord.id, { flags: CAN_LINK_LOBBY });
     await app.request(api(`/lobbies/${lobby.id}/channel-linking`), {
       method: "PATCH",
@@ -829,7 +860,9 @@ describe("lobby.mdx — L8: invite endpoints return only { code } (no lobby_id)"
     });
     const lobby = (await join.json()) as { id: string };
     const outsiderUser = ds.users.findOneBy("username", "outsider")!;
-    const memberRecord = ds.lobbyMembers.findBy("lobby_snowflake", lobby.id).find((m) => m.user_snowflake === outsiderUser.snowflake)!;
+    const memberRecord = ds.lobbyMembers
+      .findBy("lobby_snowflake", lobby.id)
+      .find((m) => m.user_snowflake === outsiderUser.snowflake)!;
     ds.lobbyMembers.update(memberRecord.id, { flags: CAN_LINK_LOBBY });
     await app.request(api(`/lobbies/${lobby.id}/channel-linking`), {
       method: "PATCH",

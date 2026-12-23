@@ -424,9 +424,7 @@ describe("permissions.mdx -- channel overwrite computation", () => {
       name: "locked",
       type: 0,
       guildSnowflake: guild.snowflake,
-      permissionOverwrites: [
-        { id: guild.snowflake, type: 0, allow: "0", deny: String(PermissionFlags.ViewChannel) },
-      ],
+      permissionOverwrites: [{ id: guild.snowflake, type: 0, allow: "0", deny: String(PermissionFlags.ViewChannel) }],
     });
     expect(computePermissions(ds, owner.snowflake, ch.snowflake)).toBe(ALL_PERMISSIONS);
   });
@@ -444,9 +442,7 @@ describe("permissions.mdx -- channel overwrite computation", () => {
       name: "locked",
       type: 0,
       guildSnowflake: guild.snowflake,
-      permissionOverwrites: [
-        { id: guild.snowflake, type: 0, allow: "0", deny: String(PermissionFlags.SendMessages) },
-      ],
+      permissionOverwrites: [{ id: guild.snowflake, type: 0, allow: "0", deny: String(PermissionFlags.SendMessages) }],
     });
     // ADMINISTRATOR means all permissions even with an @everyone deny overwrite.
     expect(computePermissions(ds, member.snowflake, ch.snowflake)).toBe(ALL_PERMISSIONS);
@@ -484,9 +480,7 @@ describe("permissions.mdx -- channel overwrite computation", () => {
       name: "special",
       type: 0,
       guildSnowflake: guild.snowflake,
-      permissionOverwrites: [
-        { id: guild.snowflake, type: 0, allow: String(PermissionFlags.ViewChannel), deny: "0" },
-      ],
+      permissionOverwrites: [{ id: guild.snowflake, type: 0, allow: String(PermissionFlags.ViewChannel), deny: "0" }],
     });
 
     const perms = computePermissions(ds, member.snowflake, ch.snowflake);
@@ -551,9 +545,7 @@ describe("permissions.mdx -- channel overwrite computation", () => {
     const { ds, member, guild } = setup();
     const everyone = ds.roles.findOneBy("snowflake", guild.snowflake)!;
     ds.roles.update(everyone.id, {
-      permissions: String(
-        PermissionFlags.ViewChannel | PermissionFlags.SendMessages | PermissionFlags.AddReactions,
-      ),
+      permissions: String(PermissionFlags.ViewChannel | PermissionFlags.SendMessages | PermissionFlags.AddReactions),
     });
 
     const roleA = createRole(ds, guild.snowflake, { name: "RoleA", permissions: "0" });
@@ -704,7 +696,12 @@ describe("permissions.mdx -- Permissions For Timed Out Members", () => {
   /**
    * Set communication_disabled_until on an existing guild member.
    */
-  function timeoutMember(ds: ReturnType<typeof getDiscordStore>, guildSnowflake: string, userSnowflake: string, until: string): void {
+  function timeoutMember(
+    ds: ReturnType<typeof getDiscordStore>,
+    guildSnowflake: string,
+    userSnowflake: string,
+    until: string,
+  ): void {
     const m = ds.members.findBy("guild_snowflake", guildSnowflake).find((x) => x.user_snowflake === userSnowflake)!;
     ds.members.update(m.id, { communication_disabled_until: until });
   }
@@ -714,7 +711,9 @@ describe("permissions.mdx -- Permissions For Timed Out Members", () => {
     // Grant the member SendMessages so we can verify it is stripped.
     const everyoneRole = ds.roles.findOneBy("snowflake", guild.snowflake)!;
     ds.roles.update(everyoneRole.id, {
-      permissions: String(PermissionFlags.ViewChannel | PermissionFlags.ReadMessageHistory | PermissionFlags.SendMessages),
+      permissions: String(
+        PermissionFlags.ViewChannel | PermissionFlags.ReadMessageHistory | PermissionFlags.SendMessages,
+      ),
     });
 
     // Confirm the member has SendMessages before the timeout.
@@ -738,7 +737,9 @@ describe("permissions.mdx -- Permissions For Timed Out Members", () => {
     const { ds, member, guild } = setup();
     const everyoneRole = ds.roles.findOneBy("snowflake", guild.snowflake)!;
     ds.roles.update(everyoneRole.id, {
-      permissions: String(PermissionFlags.ViewChannel | PermissionFlags.ReadMessageHistory | PermissionFlags.SendMessages),
+      permissions: String(
+        PermissionFlags.ViewChannel | PermissionFlags.ReadMessageHistory | PermissionFlags.SendMessages,
+      ),
     });
 
     const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();
@@ -753,7 +754,9 @@ describe("permissions.mdx -- Permissions For Timed Out Members", () => {
   it("the guild owner is NOT affected by a timeout", () => {
     const { ds, owner, guild, channel } = setup();
     const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    const ownerMember = ds.members.findBy("guild_snowflake", guild.snowflake).find((m) => m.user_snowflake === owner.snowflake);
+    const ownerMember = ds.members
+      .findBy("guild_snowflake", guild.snowflake)
+      .find((m) => m.user_snowflake === owner.snowflake);
     if (ownerMember) ds.members.update(ownerMember.id, { communication_disabled_until: until });
 
     const perms = computePermissions(ds, owner.snowflake, channel.snowflake);

@@ -384,7 +384,9 @@ describe("emoji.mdx — Application Emoji endpoints", () => {
     });
     const created = (await createRes.json()) as { id: string };
     // Try to fetch it under a different appId.
-    const res = await app.request(api(`/applications/000000000000000001/emojis/${created.id}`), { headers: botHeaders() });
+    const res = await app.request(api(`/applications/000000000000000001/emojis/${created.id}`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(404);
   });
 

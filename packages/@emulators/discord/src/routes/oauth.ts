@@ -58,7 +58,12 @@ export function oauthRoutes(ctx: DiscordRouteContext): void {
     if (apps.length > 0 && !oauthApp) {
       return c.html(renderErrorPage("Invalid client", "Unknown client_id.", SERVICE), 400);
     }
-    if (oauthApp && redirectUri && oauthApp.redirect_uris.length > 0 && !matchesRedirectUri(redirectUri, oauthApp.redirect_uris)) {
+    if (
+      oauthApp &&
+      redirectUri &&
+      oauthApp.redirect_uris.length > 0 &&
+      !matchesRedirectUri(redirectUri, oauthApp.redirect_uris)
+    ) {
       return c.html(renderErrorPage("Invalid redirect", "redirect_uri mismatch.", SERVICE), 400);
     }
 
@@ -104,7 +109,9 @@ export function oauthRoutes(ctx: DiscordRouteContext): void {
     // URL *fragment* (access_token/token_type/expires_in/scope/state). No refresh token is issued.
     if (responseType === "token") {
       const oauthApp = clientId ? ds.oauthApps.findOneBy("client_id", clientId) : undefined;
-      const application = oauthApp ? ds.applications.findOneBy("snowflake", oauthApp.application_snowflake) : ds.applications.all()[0];
+      const application = oauthApp
+        ? ds.applications.findOneBy("snowflake", oauthApp.application_snowflake)
+        : ds.applications.all()[0];
       const scopes = scope.split(/[ ,]+/).filter(Boolean);
       const accessToken = `disc_at_${randomBytes(16).toString("hex")}`;
       createToken(ds, {
@@ -152,7 +159,10 @@ export function oauthRoutes(ctx: DiscordRouteContext): void {
     // Doc (oauth2.mdx:23-25): token URL accepts ONLY application/x-www-form-urlencoded.
     const contentType = c.req.header("content-type") ?? "";
     if (!contentType.includes("application/x-www-form-urlencoded")) {
-      return c.json({ error: "invalid_request", error_description: "Only application/x-www-form-urlencoded is accepted." }, 400);
+      return c.json(
+        { error: "invalid_request", error_description: "Only application/x-www-form-urlencoded is accepted." },
+        400,
+      );
     }
     const ds = getDiscordStore(store);
     const form = await c.req.parseBody();
@@ -169,7 +179,9 @@ export function oauthRoutes(ctx: DiscordRouteContext): void {
       return c.json({ error: "invalid_client" }, 401);
     }
 
-    const application = oauthApp ? ds.applications.findOneBy("snowflake", oauthApp.application_snowflake) : ds.applications.all()[0];
+    const application = oauthApp
+      ? ds.applications.findOneBy("snowflake", oauthApp.application_snowflake)
+      : ds.applications.all()[0];
     const issue = (userSnowflake: string, scope: string, opts: { refresh?: boolean; guildId?: string } = {}) => {
       const withRefresh = opts.refresh !== false;
       const accessToken = `disc_at_${randomBytes(16).toString("hex")}`;
@@ -204,7 +216,11 @@ export function oauthRoutes(ctx: DiscordRouteContext): void {
         const guild = opts.guildId ? ds.guilds.findOneBy("snowflake", opts.guildId) : ds.guilds.all()[0];
         const channel = ds.channels
           .all()
-          .find((ch) => ch.guild_snowflake === (guild?.snowflake ?? null) && (ch.type === ChannelType.GuildText || ch.type === ChannelType.GuildAnnouncement));
+          .find(
+            (ch) =>
+              ch.guild_snowflake === (guild?.snowflake ?? null) &&
+              (ch.type === ChannelType.GuildText || ch.type === ChannelType.GuildAnnouncement),
+          );
         const webhook = ds.webhooks.insert({
           snowflake: snowflake(),
           type: 1,
@@ -236,7 +252,8 @@ export function oauthRoutes(ctx: DiscordRouteContext): void {
       const redirectUri = bodyStr(form.redirect_uri);
       const pending = getPendingCodes(store).get(code);
       if (!pending || Date.now() - pending.createdAt > CODE_TTL_MS) return c.json({ error: "invalid_grant" }, 400);
-      if (clientId && pending.clientId && clientId !== pending.clientId) return c.json({ error: "invalid_client" }, 401);
+      if (clientId && pending.clientId && clientId !== pending.clientId)
+        return c.json({ error: "invalid_client" }, 401);
       if (redirectUri && pending.redirectUri && redirectUri !== pending.redirectUri)
         return c.json({ error: "invalid_grant" }, 400);
       getPendingCodes(store).delete(code);
@@ -253,7 +270,11 @@ export function oauthRoutes(ctx: DiscordRouteContext): void {
       const existing = ds.tokens.all().find((t) => t.type === "bearer" && t.refresh_token === refreshToken);
       if (!existing) return c.json({ error: "invalid_grant" }, 400);
       // O5: The token must belong to the authenticating client.
-      if (existing.application_snowflake && application?.snowflake && existing.application_snowflake !== application.snowflake) {
+      if (
+        existing.application_snowflake &&
+        application?.snowflake &&
+        existing.application_snowflake !== application.snowflake
+      ) {
         return c.json({ error: "invalid_grant" }, 400);
       }
       // Rotate: invalidate the old token pair and issue a fresh one with the same grant.
@@ -272,7 +293,10 @@ export function oauthRoutes(ctx: DiscordRouteContext): void {
     // Doc (oauth2.mdx:23-25): revoke URL accepts ONLY application/x-www-form-urlencoded.
     const contentType = c.req.header("content-type") ?? "";
     if (!contentType.includes("application/x-www-form-urlencoded")) {
-      return c.json({ error: "invalid_request", error_description: "Only application/x-www-form-urlencoded is accepted." }, 400);
+      return c.json(
+        { error: "invalid_request", error_description: "Only application/x-www-form-urlencoded is accepted." },
+        400,
+      );
     }
     const ds = getDiscordStore(store);
     const form = await c.req.parseBody();

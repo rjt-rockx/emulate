@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  EMULATOR_PACKAGES: adapter-next apple aws clerk core github google microsoft mongoatlas okta resend slack stripe vercel
+  EMULATOR_PACKAGES: adapter-next adapter-nuxt ai apple aws clerk core discord expo github google linear microsoft mongoatlas okta resend shopify slack stripe twilio vercel webauthn
 
 jobs:
   check-release:

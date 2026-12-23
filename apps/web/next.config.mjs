@@ -1,6 +1,37 @@
-import createMDX from "@next/mdx";
+import { createGeistdocs } from "@vercel/geistdocs/next";
 
-const withMDX = createMDX();
+const withMDX = createGeistdocs();
+
+const browserShims = {
+  buffer: "buffer",
+  "next/dist/compiled/buffer": "buffer",
+  crypto: "crypto",
+  dgram: "dgram",
+  "dns/promises": "dns-promises",
+  fs: "fs",
+  "fs/promises": "fs-promises",
+  http: "http",
+  https: "https",
+  net: "net",
+  path: "path",
+  stream: "stream",
+  url: "url",
+  vm: "vm",
+  zlib: "zlib",
+};
+const resolveAlias = Object.fromEntries(
+  Object.entries(browserShims).flatMap(([name, file]) => {
+    const target = { browser: `./lib/emulator-browser/${file}.ts` };
+    return [
+      [name, target],
+      [`node:${name}`, target],
+    ];
+  }),
+);
+resolveAlias.ws = { browser: "./lib/emulator-browser/ws.ts" };
+const processPolyfill = { browser: "next/dist/compiled/process" };
+Object.assign(resolveAlias, { process: processPolyfill, "node:process": processPolyfill });
+const playgroundBuild = process.env.VERCEL_GIT_COMMIT_SHA ?? Date.now().toString(36);
 
 const oldDocsSlugs = [
   "programmatic-api",
@@ -25,7 +56,27 @@ const oldDocsSlugs = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   pageExtensions: ["ts", "tsx", "md", "mdx"],
+  skipProxyUrlNormalize: true,
   serverExternalPackages: ["just-bash", "bash-tool"],
+  turbopack: { resolveAlias },
+  env: { NEXT_PUBLIC_PLAYGROUND_BUILD: playgroundBuild },
+  outputFileTracingIncludes: {
+    "/*": ["./content/docs/**/*.mdx"],
+  },
+  async headers() {
+    return process.env.VERCEL_ENV && process.env.VERCEL_ENV !== "production"
+      ? [{ source: "/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] }]
+      : [];
+  },
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: "/docs.md", destination: "/api/docs-md" },
+        { source: "/docs/index.md", destination: "/api/docs-md" },
+        { source: "/docs/:path*.md", destination: "/api/docs-md/:path*" },
+      ],
+    };
+  },
   async redirects() {
     return oldDocsSlugs.map((slug) => ({
       source: `/${slug}`,

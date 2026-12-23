@@ -20,7 +20,14 @@ function guildId(store: ReturnType<typeof createDiscordTestApp>["store"]): strin
 async function createSticker(
   app: ReturnType<typeof createDiscordTestApp>["app"],
   guild: string,
-  fields: { name?: string; description?: string; tags?: string; filename?: string; fileType?: string; fileBody?: string },
+  fields: {
+    name?: string;
+    description?: string;
+    tags?: string;
+    filename?: string;
+    fileType?: string;
+    fileBody?: string;
+  },
 ) {
   const form = new FormData();
   if (fields.name !== undefined) form.set("name", fields.name);
@@ -78,13 +85,21 @@ describe("sticker.mdx — Sticker object & types", () => {
     const ds = getDiscordStore(store);
     const guild = guildId(store);
     // Regular guild (no features) — should reject Lottie.
-    const reject = await createSticker(app, guild, { name: "lottie-fail", filename: "a.json", fileType: "application/json" });
+    const reject = await createSticker(app, guild, {
+      name: "lottie-fail",
+      filename: "a.json",
+      fileType: "application/json",
+    });
     expect(reject.res.status).toBe(400);
     expect(reject.json.code).toBe(50035);
     // VERIFIED guild — should accept Lottie.
     const guildRow = ds.guilds.findOneBy("snowflake", guild)!;
     ds.guilds.update(guildRow.id, { features: ["VERIFIED"] } as Parameters<typeof ds.guilds.update>[1]);
-    const accept = await createSticker(app, guild, { name: "lottie-ok", filename: "a.json", fileType: "application/json" });
+    const accept = await createSticker(app, guild, {
+      name: "lottie-ok",
+      filename: "a.json",
+      fileType: "application/json",
+    });
     expect(accept.res.status).toBe(201);
     expect(accept.json.format_type).toBe(3);
   });
@@ -134,7 +149,11 @@ describe("sticker.mdx — Create Guild Sticker validation", () => {
   it("rejects a file that is not PNG/APNG/GIF/Lottie (50035)", async () => {
     const { app, store } = createDiscordTestApp();
     const guild = guildId(store);
-    const { res, json } = await createSticker(app, guild, { name: "badfile", filename: "a.txt", fileType: "text/plain" });
+    const { res, json } = await createSticker(app, guild, {
+      name: "badfile",
+      filename: "a.txt",
+      fileType: "text/plain",
+    });
     expect(res.status).toBe(400);
     expect(json.code).toBe(50035);
   });
@@ -226,7 +245,10 @@ describe("sticker.mdx — List/Get/Modify/Delete Guild Sticker", () => {
     const { app, store } = createDiscordTestApp();
     const guild = guildId(store);
     const { json: created } = await createSticker(app, guild, { name: "deleteme" });
-    const res = await app.request(api(`/guilds/${guild}/stickers/${created.id}`), { method: "DELETE", headers: botHeaders() });
+    const res = await app.request(api(`/guilds/${guild}/stickers/${created.id}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(204);
     expect(getDiscordStore(store).stickers.findOneBy("snowflake", created.id as string)).toBeUndefined();
   });
@@ -321,7 +343,11 @@ describe("sticker.mdx — Sticker Item shape via messages", () => {
   it("a message sticker item carries only id, name and format_type", async () => {
     const { app, store } = createDiscordTestApp();
     const guild = guildId(store);
-    const { json: created } = await createSticker(app, guild, { name: "itemized", filename: "a.gif", fileType: "image/gif" });
+    const { json: created } = await createSticker(app, guild, {
+      name: "itemized",
+      filename: "a.gif",
+      fileType: "image/gif",
+    });
     const ds = getDiscordStore(store);
     const channel = ds.channels.findOneBy("name", "general")!.snowflake;
     const msg = await app.request(api(`/channels/${channel}/messages`), {
@@ -370,7 +396,7 @@ describe("sticker.mdx — S1: user field is gated on expression permissions", ()
     store.setData("discord.enforce_permissions", true);
     const res = await app.request(api(`/guilds/${guild}/stickers/${created.id}`), { headers: botHeaders() });
     expect(res.status).toBe(200);
-    const s = await res.json() as Record<string, unknown>;
+    const s = (await res.json()) as Record<string, unknown>;
     // Without the permission, user field should be absent.
     expect("user" in s).toBe(false);
     // Cleanup.
@@ -382,7 +408,7 @@ describe("sticker.mdx — S1: user field is gated on expression permissions", ()
     const guild = guildId(store);
     const { json: created } = await createSticker(app, guild, { name: "user-present" });
     const res = await app.request(api(`/guilds/${guild}/stickers/${created.id}`), { headers: botHeaders() });
-    const s = await res.json() as Record<string, unknown>;
+    const s = (await res.json()) as Record<string, unknown>;
     expect((s.user as Record<string, unknown>).id).toBeDefined();
   });
 });

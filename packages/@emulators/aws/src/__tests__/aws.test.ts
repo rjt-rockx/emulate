@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { createHash } from "node:crypto";
 import { Hono } from "@emulators/core";
 import { Store, WebhookDispatcher, type AppEnv } from "@emulators/core";
 import { awsPlugin, seedFromConfig, getAwsStore } from "../index.js";
+import { md5 } from "../helpers.js";
 import { createTestApp, testAuthHeaders as authHeaders, testBaseUrl as base } from "./helpers.js";
 
 describe("AWS plugin - S3 Buckets", () => {
@@ -70,9 +72,12 @@ describe("AWS plugin - S3 Buckets", () => {
 
 describe("AWS plugin - S3 Objects", () => {
   let app: Hono<AppEnv>;
+  let store: Store;
 
   beforeEach(() => {
-    app = createTestApp().app;
+    const testApp = createTestApp();
+    app = testApp.app;
+    store = testApp.store;
   });
 
   it("puts and gets an object", async () => {
@@ -92,6 +97,29 @@ describe("AWS plugin - S3 Objects", () => {
     const body = await getRes.text();
     expect(body).toBe("hello world");
     expect(getRes.headers.get("Content-Type")).toBe("text/plain");
+  });
+
+  it("roundtrips arbitrary bytes with the correct length and ETag", async () => {
+    const payload = Buffer.from([0x00, 0x80, 0xff, 0xc3, 0x28, 0xed, 0xa0, 0x80, 0x00]);
+    const putRes = await app.request(`${base}/emulate-default/binary.bin`, {
+      method: "PUT",
+      headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
+      body: payload,
+    });
+
+    expect(putRes.status).toBe(200);
+    expect(putRes.headers.get("ETag")).toBe(`"${md5(payload)}"`);
+
+    const getRes = await app.request(`${base}/emulate-default/binary.bin`, {
+      method: "GET",
+      headers: authHeaders(),
+    });
+    expect(getRes.status).toBe(200);
+    expect(Buffer.from(await getRes.arrayBuffer())).toEqual(payload);
+    expect(getRes.headers.get("Content-Length")).toBe(String(payload.byteLength));
+    expect(getRes.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(getRes.headers.get("ETag")).toBe(`"${md5(payload)}"`);
+    expect(getRes.headers.get("Last-Modified")).toBeTruthy();
   });
 
   it("returns 404 for missing object", async () => {
@@ -182,10 +210,11 @@ describe("AWS plugin - S3 Objects", () => {
   });
 
   it("copies an object with x-amz-copy-source", async () => {
+    const body = "copy me";
     await app.request(`${base}/emulate-default/source.txt`, {
       method: "PUT",
       headers: { ...authHeaders(), "Content-Type": "text/plain" },
-      body: "copy me",
+      body,
     });
 
     const copyRes = await app.request(`${base}/emulate-default/dest.txt`, {
@@ -201,8 +230,650 @@ describe("AWS plugin - S3 Objects", () => {
       headers: authHeaders(),
     });
     expect(getRes.status).toBe(200);
-    const body = await getRes.text();
-    expect(body).toBe("copy me");
+    expect(await getRes.text()).toBe(body);
+  });
+
+  it("reads legacy UTF-8 bodies and stores copied objects as base64", async () => {
+    const body = "legacy body";
+    getAwsStore(store).s3Objects.insert({
+      bucket_name: "emulate-default",
+      key: "legacy.txt",
+      body,
+      content_type: "text/plain",
+      content_length: Buffer.byteLength(body),
+      etag: createHash("md5").update(body).digest("hex"),
+      last_modified: new Date().toISOString(),
+      metadata: {},
+    });
+
+    const getRes = await app.request(`${base}/emulate-default/legacy.txt`, {
+      method: "GET",
+      headers: authHeaders(),
+    });
+    expect(Buffer.from(await getRes.arrayBuffer()).toString()).toBe(body);
+
+    const copyRes = await app.request(`${base}/emulate-default/legacy-copy.txt`, {
+      method: "PUT",
+      headers: { ...authHeaders(), "x-amz-copy-source": "/emulate-default/legacy.txt" },
+    });
+    expect(copyRes.status).toBe(200);
+
+    const copied = getAwsStore(store).s3Objects.findOneBy("key", "legacy-copy.txt");
+    expect(copied?.body_base64).toBe(Buffer.from(body).toString("base64"));
+    expect(copied?.body).toBeUndefined();
+  });
+
+  it("copies binary data byte-for-byte", async () => {
+    const payload = Buffer.from([0x00, 0x7f, 0x80, 0xff, 0xc3, 0x28]);
+    await app.request(`${base}/emulate-default/binary-source.bin`, {
+      method: "PUT",
+      headers: { ...authHeaders(), "Content-Type": "application/octet-stream" },
+      body: payload,
+    });
+
+    const copyRes = await app.request(`${base}/emulate-default/binary-dest.bin`, {
+      method: "PUT",
+      headers: { ...authHeaders(), "x-amz-copy-source": "/emulate-default/binary-source.bin" },
+    });
+    expect(copyRes.status).toBe(200);
+
+    const getRes = await app.request(`${base}/emulate-default/binary-dest.bin`, {
+      method: "GET",
+      headers: authHeaders(),
+    });
+    expect(Buffer.from(await getRes.arrayBuffer())).toEqual(payload);
+    expect(getRes.headers.get("Content-Length")).toBe(String(payload.byteLength));
+    expect(getRes.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(getRes.headers.get("ETag")).toBe(`"${md5(payload)}"`);
+  });
+});
+
+describe("AWS plugin - S3 conditional writes", () => {
+  let app: Hono<AppEnv>;
+  const url = (key: string) => `${base}/emulate-default/${key}`;
+
+  beforeEach(() => {
+    app = createTestApp().app;
+  });
+
+  const put = (key: string, body: string, headers: Record<string, string> = {}) =>
+    app.request(url(key), { method: "PUT", headers: { ...authHeaders(), ...headers }, body });
+
+  const get = (key: string) => app.request(url(key), { headers: authHeaders() });
+
+  it("creates with If-None-Match: * only when the key is absent", async () => {
+    const first = await put("once.txt", "one", { "If-None-Match": "*" });
+    expect(first.status).toBe(200);
+
+    const second = await put("once.txt", "two", { "If-None-Match": "*" });
+    expect(second.status).toBe(412);
+    expect(await second.text()).toContain("<Code>PreconditionFailed</Code>");
+
+    expect(await (await get("once.txt")).text()).toBe("one");
+  });
+
+  it("swaps with If-Match only when the ETag still matches", async () => {
+    const v1 = (await put("cas.txt", "one")).headers.get("ETag")!;
+    const swapped = await put("cas.txt", "two", { "If-Match": v1 });
+    expect(swapped.status).toBe(200);
+    const v2 = swapped.headers.get("ETag")!;
+    expect(v2).not.toBe(v1);
+
+    const stale = await put("cas.txt", "stale", { "If-Match": v1 });
+    expect(stale.status).toBe(412);
+
+    const missing = await put("absent.txt", "x", { "If-Match": v2 });
+    expect(missing.status).toBe(404);
+    expect(await missing.text()).toContain("<Code>NoSuchKey</Code>");
+
+    expect(await (await get("cas.txt")).text()).toBe("two");
+  });
+
+  it("accepts an unquoted ETag and rejects a stale one in a list", async () => {
+    const etag = (await put("list-etag.txt", "one")).headers.get("ETag")!;
+    const bare = etag.replace(/"/g, "");
+    expect((await put("list-etag.txt", "two", { "If-Match": bare })).status).toBe(200);
+    expect((await put("list-etag.txt", "three", { "If-Match": `"0", ${etag}` })).status).toBe(412);
+  });
+
+  it("lets exactly one of concurrent conditional creates win", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 16 }, (_, i) => put("race.txt", String(i), { "If-None-Match": "*" })),
+    );
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 412)).toHaveLength(15);
+  });
+
+  it("applies destination conditions to CopyObject", async () => {
+    await put("copy-source.txt", "source");
+    await put("copy-dest.txt", "existing");
+
+    const conflict = await app.request(url("copy-dest.txt"), {
+      method: "PUT",
+      headers: { ...authHeaders(), "x-amz-copy-source": "/emulate-default/copy-source.txt", "If-None-Match": "*" },
+    });
+    expect(conflict.status).toBe(412);
+
+    const stale = await app.request(url("copy-dest.txt"), {
+      method: "PUT",
+      headers: { ...authHeaders(), "x-amz-copy-source": "/emulate-default/copy-source.txt", "If-Match": '"0"' },
+    });
+    expect(stale.status).toBe(412);
+    expect(await (await get("copy-dest.txt")).text()).toBe("existing");
+
+    const etag = (await get("copy-dest.txt")).headers.get("ETag")!;
+    const swapped = await app.request(url("copy-dest.txt"), {
+      method: "PUT",
+      headers: { ...authHeaders(), "x-amz-copy-source": "/emulate-default/copy-source.txt", "If-Match": etag },
+    });
+    expect(swapped.status).toBe(200);
+    expect(await (await get("copy-dest.txt")).text()).toBe("source");
+  });
+
+  it("deletes with If-Match only when the ETag matches", async () => {
+    const etag = (await put("del.txt", "one")).headers.get("ETag")!;
+    const wrong = await app.request(url("del.txt"), {
+      method: "DELETE",
+      headers: { ...authHeaders(), "If-Match": '"0"' },
+    });
+    expect(wrong.status).toBe(412);
+    expect((await get("del.txt")).status).toBe(200);
+
+    const right = await app.request(url("del.txt"), {
+      method: "DELETE",
+      headers: { ...authHeaders(), "If-Match": etag },
+    });
+    expect(right.status).toBe(204);
+    expect((await get("del.txt")).status).toBe(404);
+
+    const absent = await app.request(url("never-existed.txt"), {
+      method: "DELETE",
+      headers: { ...authHeaders(), "If-Match": etag },
+    });
+    expect(absent.status).toBe(404);
+  });
+});
+
+describe("AWS plugin - S3 conditional reads and byte ranges", () => {
+  let app: Hono<AppEnv>;
+  let etag: string;
+  let lastModified: string;
+  const url = `${base}/emulate-default/read.txt`;
+  const hourAgo = () => new Date(Date.now() - 3_600_000).toUTCString();
+  const inAnHour = () => new Date(Date.now() + 3_600_000).toUTCString();
+
+  beforeEach(async () => {
+    app = createTestApp().app;
+    const put = await app.request(url, { method: "PUT", headers: authHeaders(), body: "abcdefghij" });
+    etag = put.headers.get("ETag")!;
+    const head = await app.request(url, { method: "HEAD", headers: authHeaders() });
+    lastModified = head.headers.get("Last-Modified")!;
+  });
+
+  const get = (headers: Record<string, string>, method = "GET") =>
+    app.request(url, { method, headers: { ...authHeaders(), ...headers } });
+
+  it.each([
+    ["If-Match matches", () => ({ "If-Match": etag }), 200],
+    ["If-Match accepts *", () => ({ "If-Match": "*" }), 200],
+    ["If-Match differs", () => ({ "If-Match": '"0"' }), 412],
+    ["If-None-Match matches", () => ({ "If-None-Match": etag }), 304],
+    ["If-None-Match matches weakly", () => ({ "If-None-Match": `W/${etag}` }), 304],
+    ["If-None-Match differs", () => ({ "If-None-Match": '"0"' }), 200],
+    ["If-None-Match quoted star is a literal tag", () => ({ "If-None-Match": '"*"' }), 200],
+    ["If-Match quoted star is a literal tag", () => ({ "If-Match": '"*"' }), 412],
+    ["If-Match ignores a weak tag", () => ({ "If-Match": `W/${etag}` }), 412],
+    ["If-Modified-Since at Last-Modified", () => ({ "If-Modified-Since": lastModified }), 304],
+    ["If-Modified-Since in the past", () => ({ "If-Modified-Since": hourAgo() }), 200],
+    ["If-Unmodified-Since at Last-Modified", () => ({ "If-Unmodified-Since": lastModified }), 200],
+    ["If-Unmodified-Since in the past", () => ({ "If-Unmodified-Since": hourAgo() }), 412],
+    ["If-Unmodified-Since unparseable", () => ({ "If-Unmodified-Since": "yesterday" }), 200],
+    ["If-Match wins over If-Unmodified-Since", () => ({ "If-Match": etag, "If-Unmodified-Since": hourAgo() }), 200],
+    [
+      "If-None-Match wins over If-Modified-Since",
+      () => ({ "If-None-Match": etag, "If-Modified-Since": hourAgo() }),
+      304,
+    ],
+    [
+      "If-Modified-Since is ignored with If-None-Match",
+      () => ({ "If-None-Match": '"0"', "If-Modified-Since": inAnHour() }),
+      200,
+    ],
+    ["If-Match is checked before If-None-Match", () => ({ "If-Match": '"0"', "If-None-Match": etag }), 412],
+  ])("GET with %s", async (_, headers, status) => {
+    const res = await get(headers());
+    expect(res.status).toBe(status);
+    if (status === 304) {
+      expect(res.headers.get("ETag")).toBe(etag);
+      expect(await res.text()).toBe("");
+    }
+    if (status === 412) {
+      expect(await res.text()).toContain("<Code>PreconditionFailed</Code>");
+    }
+  });
+
+  it("applies the same conditions to HEAD", async () => {
+    expect((await get({ "If-None-Match": etag }, "HEAD")).status).toBe(304);
+    expect((await get({ "If-Modified-Since": lastModified }, "HEAD")).status).toBe(304);
+    expect((await get({ "If-Match": '"0"' }, "HEAD")).status).toBe(412);
+    expect((await get({ "If-Match": etag }, "HEAD")).status).toBe(200);
+  });
+
+  it.each([
+    ["bytes=1-3", "bcd", "bytes 1-3/10"],
+    ["bytes=7-", "hij", "bytes 7-9/10"],
+    ["bytes=-2", "ij", "bytes 8-9/10"],
+    ["bytes=-20", "abcdefghij", "bytes 0-9/10"],
+    ["bytes=5-100", "fghij", "bytes 5-9/10"],
+    ["bytes=0-0", "a", "bytes 0-0/10"],
+  ])("GET with Range %s", async (range, body, contentRange) => {
+    const res = await get({ Range: range });
+    expect(res.status).toBe(206);
+    expect(res.headers.get("Content-Range")).toBe(contentRange);
+    expect(res.headers.get("Content-Length")).toBe(String(body.length));
+    expect(res.headers.get("Accept-Ranges")).toBe("bytes");
+    expect(await res.text()).toBe(body);
+  });
+
+  it("advertises ranges on a full response", async () => {
+    const res = await get({});
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Accept-Ranges")).toBe("bytes");
+    expect(res.headers.get("Content-Length")).toBe("10");
+  });
+
+  it.each([
+    ["bytes=10-", "bytes 10-"],
+    ["bytes=99-100", "bytes 99-100"],
+    ["bytes=-0", "bytes -0"],
+  ])("rejects the unsatisfiable range %s", async (range) => {
+    const res = await get({ Range: range });
+    expect(res.status).toBe(416);
+    expect(await res.text()).toContain("<Code>InvalidRange</Code>");
+  });
+
+  it.each(["bytes=3-1", "bytes=abc", "items=0-1", "bytes=0-1,3-4"])("ignores the malformed range %s", async (range) => {
+    const res = await get({ Range: range });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("abcdefghij");
+  });
+
+  it("returns 416 for a range on an empty object", async () => {
+    await app.request(`${base}/emulate-default/empty.bin`, { method: "PUT", headers: authHeaders(), body: "" });
+    const res = await app.request(`${base}/emulate-default/empty.bin`, {
+      headers: { ...authHeaders(), Range: "bytes=0-" },
+    });
+    expect(res.status).toBe(416);
+  });
+
+  it("evaluates conditions before the range", async () => {
+    expect((await get({ Range: "bytes=10-", "If-None-Match": etag })).status).toBe(304);
+    expect((await get({ Range: "bytes=0-1", "If-Match": '"0"' })).status).toBe(412);
+  });
+
+  it("returns the range length on HEAD without a Content-Range header", async () => {
+    const res = await get({ Range: "bytes=0-3" }, "HEAD");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Length")).toBe("4");
+    expect(res.headers.get("Content-Range")).toBeNull();
+    expect(await res.text()).toBe("");
+  });
+
+  it("returns 416 for an unsatisfiable range on HEAD", async () => {
+    const res = await get({ Range: "bytes=10-" }, "HEAD");
+    expect(res.status).toBe(416);
+    expect(res.headers.get("Content-Range")).toBe("bytes */10");
+  });
+
+  it("keeps sandbox headers on object bodies", async () => {
+    const res = await app.request(`${base}/emulate-default/page.html`, {
+      method: "PUT",
+      headers: { ...authHeaders(), "Content-Type": "text/html" },
+      body: "<script>alert(1)</script>",
+    });
+    expect(res.status).toBe(200);
+    const full = await app.request(`${base}/emulate-default/page.html`, { headers: authHeaders() });
+    expect(full.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(full.headers.get("Content-Security-Policy")).toBe("sandbox");
+    const partial = await app.request(`${base}/emulate-default/page.html`, {
+      headers: { ...authHeaders(), Range: "bytes=0-3" },
+    });
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(partial.headers.get("Content-Security-Policy")).toBe("sandbox");
+  });
+});
+
+describe("AWS plugin - S3 CopyObject source conditions", () => {
+  let app: Hono<AppEnv>;
+  let etag: string;
+  const hourAgo = () => new Date(Date.now() - 3_600_000).toUTCString();
+  const inAnHour = () => new Date(Date.now() + 3_600_000).toUTCString();
+
+  beforeEach(async () => {
+    app = createTestApp().app;
+    const put = await app.request(`${base}/emulate-default/dir/source%20file.txt`, {
+      method: "PUT",
+      headers: authHeaders(),
+      body: "source",
+    });
+    etag = put.headers.get("ETag")!;
+  });
+
+  const copy = (headers: Record<string, string>) =>
+    app.request(`${base}/emulate-default/copy.txt`, {
+      method: "PUT",
+      headers: {
+        ...authHeaders(),
+        "x-amz-copy-source": "/emulate-default/dir/source%20file.txt",
+        ...headers,
+      },
+    });
+
+  it("decodes the copy source key", async () => {
+    const res = await copy({});
+    expect(res.status).toBe(200);
+    const target = await app.request(`${base}/emulate-default/copy.txt`, { headers: authHeaders() });
+    expect(await target.text()).toBe("source");
+  });
+
+  it.each([
+    ["no condition", () => ({}), 200],
+    ["if-match matches", () => ({ "x-amz-copy-source-if-match": etag }), 200],
+    ["if-match differs", () => ({ "x-amz-copy-source-if-match": '"0"' }), 412],
+    ["if-none-match matches", () => ({ "x-amz-copy-source-if-none-match": etag }), 412],
+    ["if-modified-since in the past", () => ({ "x-amz-copy-source-if-modified-since": hourAgo() }), 200],
+    ["if-modified-since in the future", () => ({ "x-amz-copy-source-if-modified-since": inAnHour() }), 412],
+    ["if-unmodified-since in the past", () => ({ "x-amz-copy-source-if-unmodified-since": hourAgo() }), 412],
+    [
+      "if-match wins over if-unmodified-since",
+      () => ({ "x-amz-copy-source-if-match": etag, "x-amz-copy-source-if-unmodified-since": hourAgo() }),
+      200,
+    ],
+    [
+      "if-none-match wins over if-modified-since",
+      () => ({ "x-amz-copy-source-if-none-match": etag, "x-amz-copy-source-if-modified-since": hourAgo() }),
+      412,
+    ],
+  ])("copies with %s", async (_, headers, status) => {
+    const res = await copy(headers());
+    expect(res.status).toBe(status);
+    const target = await app.request(`${base}/emulate-default/copy.txt`, { headers: authHeaders() });
+    if (status === 200) {
+      expect(await target.text()).toBe("source");
+    } else {
+      expect(await res.text()).toContain("<Code>PreconditionFailed</Code>");
+      expect(target.status).toBe(404);
+    }
+  });
+
+  it("rejects an invalid percent-encoding in the copy source", async () => {
+    const res = await app.request(`${base}/emulate-default/copy.txt`, {
+      method: "PUT",
+      headers: { ...authHeaders(), "x-amz-copy-source": "/emulate-default/%zz.txt" },
+    });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>InvalidArgument</Code>");
+  });
+});
+
+describe("AWS plugin - S3 DeleteObjects", () => {
+  let app: Hono<AppEnv>;
+
+  beforeEach(() => {
+    app = createTestApp().app;
+  });
+
+  const put = async (key: string) =>
+    (
+      await app.request(`${base}/emulate-default/${key}`, { method: "PUT", headers: authHeaders(), body: key })
+    ).headers.get("ETag")!;
+  const exists = async (key: string) =>
+    (await app.request(`${base}/emulate-default/${key}`, { method: "HEAD", headers: authHeaders() })).status === 200;
+  const deleteObjects = (body: string, bucket = "emulate-default", headers: Record<string, string> = {}) =>
+    app.request(`${base}/${bucket}?delete`, {
+      method: "POST",
+      headers: { ...authHeaders(), "Content-Type": "application/xml", ...headers },
+      body,
+    });
+
+  it("deletes the listed keys and reports missing ones as deleted", async () => {
+    await put("multi/a&b");
+    await put("multi/c");
+    const res = await deleteObjects(
+      "<Delete><Object><Key>multi/a&amp;b</Key></Object><Object><Key>multi/missing</Key></Object></Delete>",
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain("<Deleted><Key>multi/a&amp;b</Key></Deleted>");
+    expect(text).toContain("<Deleted><Key>multi/missing</Key></Deleted>");
+    expect(text).toContain("<DeleteResult");
+
+    const list = await app.request(`${base}/emulate-default?list-type=2&prefix=multi/`, { headers: authHeaders() });
+    const listed = await list.text();
+    expect(listed).not.toContain("a&amp;b");
+    expect(listed).toContain("<Key>multi/c</Key>");
+  });
+
+  it("deletes only the objects whose ETag matches", async () => {
+    const etagA = await put("a");
+    await put("b");
+    const res = await deleteObjects(
+      `<Delete><Object><Key>a</Key><ETag>${etagA.replace(/"/g, "&quot;")}</ETag></Object>` +
+        `<Object><Key>b</Key><ETag>"0"</ETag></Object>` +
+        `<Object><Key>gone</Key><ETag>"0"</ETag></Object></Delete>`,
+    );
+    const text = await res.text();
+    expect(res.status).toBe(200);
+    expect(text).toContain("<Deleted><Key>a</Key></Deleted>");
+    expect(text).toContain("<Error><Key>b</Key><Code>PreconditionFailed</Code>");
+    expect(text).toContain("<Error><Key>gone</Key><Code>NoSuchKey</Code>");
+    expect(await exists("a")).toBe(false);
+    expect(await exists("b")).toBe(true);
+  });
+
+  it("treats an empty ETag as a condition that fails", async () => {
+    await put("a");
+    await put("b");
+    const res = await deleteObjects(
+      "<Delete><Object><Key>a</Key><ETag/></Object><Object><Key>b</Key><ETag></ETag></Object></Delete>",
+    );
+    const text = await res.text();
+    expect(text).toContain("<Error><Key>a</Key><Code>PreconditionFailed</Code>");
+    expect(text).toContain("<Error><Key>b</Key><Code>PreconditionFailed</Code>");
+    expect(await exists("a")).toBe(true);
+    expect(await exists("b")).toBe(true);
+  });
+
+  it("decodes each XML character reference exactly once", async () => {
+    await put(encodeURIComponent("<"));
+    const res = await deleteObjects("<Delete><Object><Key>&#38;lt;</Key></Object></Delete>");
+    expect(await res.text()).toContain("<Deleted><Key>&amp;lt;</Key></Deleted>");
+    expect(await exists(encodeURIComponent("<"))).toBe(true);
+  });
+
+  it("deletes the key inside a CDATA section", async () => {
+    await put("cdata/fixture.txt");
+    const res = await deleteObjects("<Delete><Object><Key><![CDATA[cdata/fixture.txt]]></Key></Object></Delete>");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("<Deleted><Key>cdata/fixture.txt</Key></Deleted>");
+    expect(await exists("cdata/fixture.txt")).toBe(false);
+  });
+
+  it("accepts whitespace around the equals sign in an attribute", async () => {
+    await put("spaced/attribute.txt");
+    const res = await deleteObjects(
+      '<Delete xmlns = "http://s3.amazonaws.com/doc/2006-03-01/">' +
+        "<Object><Key>spaced/attribute.txt</Key></Object></Delete>",
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("<Deleted><Key>spaced/attribute.txt</Key></Deleted>");
+    expect(await exists("spaced/attribute.txt")).toBe(false);
+  });
+
+  it.each(["&#xD800;", "&#0;", "&#x110000;"])("rejects the invalid character reference %s", async (reference) => {
+    await put("kept.txt");
+    const res = await deleteObjects(`<Delete><Object><Key>${reference}</Key></Object></Delete>`);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>MalformedXML</Code>");
+    expect(await exists("kept.txt")).toBe(true);
+  });
+
+  it("rejects a document type declaration", async () => {
+    const res = await deleteObjects(
+      '<?xml version="1.0"?><!DOCTYPE Delete [<!ENTITY x "a">]><Delete><Object><Key>&x;</Key></Object></Delete>',
+    );
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>MalformedXML</Code>");
+  });
+
+  it("rejects an unbalanced document", async () => {
+    const res = await deleteObjects("<Delete><Object><Key><![CDATA[a</Key></Object></Delete>");
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>MalformedXML</Code>");
+  });
+
+  it("reports only errors in quiet mode", async () => {
+    await put("a");
+    await put("b");
+    const res = await deleteObjects(
+      '<Delete><Quiet>true</Quiet><Object><Key>a</Key></Object><Object><Key>b</Key><ETag>"0"</ETag></Object></Delete>',
+    );
+    const text = await res.text();
+    expect(text).not.toContain("<Deleted>");
+    expect(text).toContain("<Error><Key>b</Key><Code>PreconditionFailed</Code>");
+    expect(await exists("a")).toBe(false);
+  });
+
+  it("rejects a delete request for a missing bucket", async () => {
+    const res = await deleteObjects("<Delete><Object><Key>a</Key></Object></Delete>", "no-such-bucket");
+    expect(res.status).toBe(404);
+    expect(await res.text()).toContain("<Code>NoSuchBucket</Code>");
+  });
+
+  it("rejects a payload without objects", async () => {
+    const res = await deleteObjects("<Delete></Delete>");
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>MalformedXML</Code>");
+  });
+
+  it("accepts exactly the maximum number of objects", async () => {
+    const objects = Array.from({ length: 1000 }, (_, index) => `<Object><Key>bulk/${index}</Key></Object>`).join("");
+    const res = await deleteObjects(`<Delete>${objects}</Delete>`);
+    expect(res.status).toBe(200);
+  });
+
+  it("rejects more than 1000 objects", async () => {
+    const objects = Array.from({ length: 1001 }, (_, index) => `<Object><Key>bulk/${index}</Key></Object>`).join("");
+    const res = await deleteObjects(`<Delete>${objects}</Delete>`);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>MalformedXML</Code>");
+  });
+
+  it("rejects a document with more elements than the reader allows", async () => {
+    const body = `<Delete>${"<Tag/>".repeat(5000)}</Delete>`;
+    const res = await deleteObjects(body);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>MalformedXML</Code>");
+  });
+
+  it("rejects a body over the DeleteObjects size limit", async () => {
+    const body = `<Delete>${" ".repeat(2 * 1024 * 1024)}</Delete>`;
+    const res = await deleteObjects(body, "emulate-default", {
+      "Content-Length": String(Buffer.byteLength(body)),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>MaxMessageLengthExceeded</Code>");
+  });
+
+  it("rejects an oversized body that arrives without a content length", async () => {
+    const chunk = new TextEncoder().encode(`<Delete>${" ".repeat(64 * 1024)}`);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let index = 0; index < 40; index += 1) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+    const request = new Request(`${base}/emulate-default?delete`, {
+      method: "POST",
+      headers: { ...authHeaders(), "Content-Type": "application/xml" },
+      body: stream,
+      duplex: "half",
+    } as RequestInit & { duplex: string });
+
+    const res = await app.request(request);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>MaxMessageLengthExceeded</Code>");
+  });
+
+  it("rejects thousands of unmatched Object tags quickly", async () => {
+    const body = `<Delete>${"<Object>".repeat(5000)}</Delete>`;
+    const started = performance.now();
+    const res = await deleteObjects(body);
+    const elapsed = performance.now() - started;
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>MalformedXML</Code>");
+    expect(elapsed).toBeLessThan(1000);
+  });
+
+  it("rejects deeply nested XML", async () => {
+    const depth = 20;
+    const body = `<Delete>${"<Nested>".repeat(depth)}${"</Nested>".repeat(depth)}</Delete>`;
+    const res = await deleteObjects(body);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>MalformedXML</Code>");
+  });
+});
+
+describe("AWS plugin - S3 ListObjectsV2 ordering", () => {
+  let app: Hono<AppEnv>;
+
+  beforeEach(() => {
+    app = createTestApp().app;
+  });
+
+  const put = (key: string) =>
+    app.request(`${base}/emulate-default/${encodeURIComponent(key)}`, {
+      method: "PUT",
+      headers: authHeaders(),
+      body: "",
+    });
+
+  it("lists keys in ascending UTF-8 byte order", async () => {
+    for (const key of ["b", "B", "a", "\u00e9", "\ud83d\ude00", "\uff5e"]) {
+      await put(`order/${key}`);
+    }
+    const res = await app.request(`${base}/emulate-default?list-type=2&prefix=order/`, { headers: authHeaders() });
+    const keys = [...(await res.text()).matchAll(/<Key>order\/(.*?)<\/Key>/g)].map((m) => m[1]);
+    expect(keys).toEqual(["B", "a", "b", "\u00e9", "\uff5e", "\ud83d\ude00"]);
+  });
+
+  it("paginates over mixed-case keys without skipping", async () => {
+    for (const key of ["a", "B", "b"]) {
+      await put(`case/${key}`);
+    }
+    const seen: string[] = [];
+    let token: string | undefined;
+    for (let page = 0; page < 5; page++) {
+      const query = `list-type=2&prefix=case/&max-keys=1${token ? `&continuation-token=${encodeURIComponent(token)}` : ""}`;
+      const res = await app.request(`${base}/emulate-default?${query}`, { headers: authHeaders() });
+      const text = await res.text();
+      seen.push(...[...text.matchAll(/<Key>case\/(.*?)<\/Key>/g)].map((m) => m[1]));
+      token = /<NextContinuationToken>(.*?)<\/NextContinuationToken>/.exec(text)?.[1];
+      if (!token) break;
+    }
+    expect(seen).toEqual(["B", "a", "b"]);
+  });
+
+  it("honors start-after in byte order", async () => {
+    for (const key of ["B", "a", "b"]) {
+      await put(`after/${key}`);
+    }
+    const res = await app.request(`${base}/emulate-default?list-type=2&prefix=after/&start-after=after/B`, {
+      headers: authHeaders(),
+    });
+    const keys = [...(await res.text()).matchAll(/<Key>after\/(.*?)<\/Key>/g)].map((m) => m[1]);
+    expect(keys).toEqual(["a", "b"]);
   });
 });
 
@@ -319,6 +990,30 @@ describe("AWS plugin - S3 Presigned POST", () => {
     expect(getRes.status).toBe(200);
     const body = await getRes.text();
     expect(body).toBe("hello upload");
+  });
+
+  it("roundtrips arbitrary bytes from a presigned POST", async () => {
+    const payload = Buffer.from([0x00, 0x80, 0xff, 0xc3, 0x28, 0xed, 0xa0, 0x80]);
+    const form = new FormData();
+    form.append("key", "binary-upload.bin");
+    form.append("Content-Type", "application/octet-stream");
+    form.append("file", new Blob([payload], { type: "application/octet-stream" }));
+
+    const res = await app.request(`${base}/emulate-default`, {
+      method: "POST",
+      body: form,
+    });
+    expect(res.status).toBe(204);
+
+    const getRes = await app.request(`${base}/emulate-default/binary-upload.bin`, {
+      method: "GET",
+      headers: authHeaders(),
+    });
+    expect(getRes.status).toBe(200);
+    expect(Buffer.from(await getRes.arrayBuffer())).toEqual(payload);
+    expect(getRes.headers.get("Content-Length")).toBe(String(payload.byteLength));
+    expect(getRes.headers.get("Content-Type")).toBe("application/octet-stream");
+    expect(getRes.headers.get("ETag")).toBe(`"${md5(payload)}"`);
   });
 
   it("returns 201 XML when success_action_status is 201", async () => {
@@ -794,6 +1489,391 @@ describe("AWS plugin - STS", () => {
     expect(text).toContain("AccessKeyId");
     expect(text).toContain("SecretAccessKey");
     expect(text).toContain("SessionToken");
+  });
+});
+
+describe("AWS plugin - STS AssumeRoleWithWebIdentity", () => {
+  let app: Hono<AppEnv>;
+  const roleArn = "arn:aws:iam::123456789012:role/ci/web-identity-role";
+
+  function idToken(claims: Record<string, unknown>): string {
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    return `${encode({ alg: "RS256", typ: "JWT" })}.${encode(claims)}.signature`;
+  }
+
+  const claims = {
+    iss: "https://token.actions.githubusercontent.com",
+    sub: "repo:octo-org/app:ref:refs/heads/main",
+    aud: "sts.amazonaws.com",
+    exp: Math.floor(Date.now() / 1000) + 600,
+  };
+
+  // AssumeRoleWithWebIdentity is unsigned, so these requests carry no Authorization header.
+  function assume(fields: Record<string, string>) {
+    return app.request(`${base}/sts/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ Action: "AssumeRoleWithWebIdentity", ...fields }).toString(),
+    });
+  }
+
+  beforeEach(() => {
+    const created = createTestApp();
+    app = created.app;
+    seedFromConfig(created.store, base, { iam: { roles: [{ role_name: "web-identity-role", path: "/ci/" }] } });
+  });
+
+  it("returns temporary credentials and the token's subject, audience, and issuer", async () => {
+    const before = Date.now();
+    const res = await assume({
+      RoleArn: roleArn,
+      RoleSessionName: "deploy",
+      WebIdentityToken: idToken(claims),
+      DurationSeconds: "900",
+    });
+    expect(res.status).toBe(200);
+    const xml = await res.text();
+    expect(xml).toContain('<AssumeRoleWithWebIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">');
+    expect(xml).toMatch(/<AccessKeyId>ASIA[0-9A-F]{16}<\/AccessKeyId>/);
+    expect(xml).toContain("<SecretAccessKey>");
+    expect(xml).toContain("<SessionToken>");
+    expect(xml).toContain(
+      "<SubjectFromWebIdentityToken>repo:octo-org/app:ref:refs/heads/main</SubjectFromWebIdentityToken>",
+    );
+    expect(xml).toContain("<Audience>sts.amazonaws.com</Audience>");
+    expect(xml).toContain("<Provider>https://token.actions.githubusercontent.com</Provider>");
+    expect(xml).toContain("<Arn>arn:aws:sts::123456789012:assumed-role/web-identity-role/deploy</Arn>");
+    expect(xml).toMatch(/<AssumedRoleId>AROA[0-9A-F]{16}:deploy<\/AssumedRoleId>/);
+    expect(xml).not.toContain("<SourceIdentity>");
+    const expiration = Date.parse(xml.match(/<Expiration>(.*?)<\/Expiration>/)?.[1] ?? "");
+    expect(expiration).toBeGreaterThanOrEqual(before + 900_000);
+    expect(expiration).toBeLessThanOrEqual(Date.now() + 900_000);
+  });
+
+  it("defaults the session to one hour and returns the source identity claim", async () => {
+    const before = Date.now();
+    const res = await assume({
+      RoleArn: roleArn,
+      RoleSessionName: "deploy",
+      WebIdentityToken: idToken({
+        ...claims,
+        aud: ["other-client", "sts.amazonaws.com"],
+        azp: "sts.amazonaws.com",
+        "https://aws.amazon.com/source_identity": "alice<&",
+      }),
+    });
+    expect(res.status).toBe(200);
+    const xml = await res.text();
+    expect(xml).toContain("<Audience>sts.amazonaws.com</Audience>");
+    expect(xml).toContain("<SourceIdentity>alice&lt;&amp;</SourceIdentity>");
+    const expiration = Date.parse(xml.match(/<Expiration>(.*?)<\/Expiration>/)?.[1] ?? "");
+    expect(expiration).toBeGreaterThanOrEqual(before + 3_600_000);
+  });
+
+  it("accepts an opaque OAuth 2.0 access token when ProviderId is set", async () => {
+    const res = await assume({
+      RoleArn: roleArn,
+      RoleSessionName: "app1",
+      WebIdentityToken: "Atza|opaque-access-token",
+      ProviderId: "www.amazon.com",
+    });
+    expect(res.status).toBe(200);
+    const xml = await res.text();
+    expect(xml).toContain("<Provider>www.amazon.com</Provider>");
+    expect(xml).toMatch(/<SubjectFromWebIdentityToken>[0-9a-f]{32}<\/SubjectFromWebIdentityToken>/);
+    expect(xml).not.toContain("<Audience>");
+  });
+
+  it("rejects a token that is not a JWT", async () => {
+    const res = await assume({ RoleArn: roleArn, RoleSessionName: "deploy", WebIdentityToken: "opaque-token" });
+    expect(res.status).toBe(400);
+    const xml = await res.text();
+    expect(xml).toContain("<Code>InvalidIdentityToken</Code>");
+    expect(xml).toContain("not a valid JWT");
+  });
+
+  it("rejects a token without a subject claim", async () => {
+    const { sub: _sub, ...withoutSubject } = claims;
+    const res = await assume({
+      RoleArn: roleArn,
+      RoleSessionName: "deploy",
+      WebIdentityToken: idToken(withoutSubject),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("<Code>InvalidIdentityToken</Code>");
+  });
+
+  it("rejects an expired token", async () => {
+    const res = await assume({
+      RoleArn: roleArn,
+      RoleSessionName: "deploy",
+      WebIdentityToken: idToken({ ...claims, exp: Math.floor(Date.now() / 1000) - 60 }),
+    });
+    expect(res.status).toBe(400);
+    const xml = await res.text();
+    expect(xml).toContain("<Code>ExpiredToken</Code>");
+    expect(xml).toContain("Token expired: current date/time");
+  });
+
+  it("denies a role that does not exist", async () => {
+    const res = await assume({
+      RoleArn: "arn:aws:iam::123456789012:role/missing-role",
+      RoleSessionName: "deploy",
+      WebIdentityToken: idToken(claims),
+    });
+    expect(res.status).toBe(403);
+    const xml = await res.text();
+    expect(xml).toContain("<Code>AccessDenied</Code>");
+    expect(xml).toContain("Not authorized to perform sts:AssumeRoleWithWebIdentity");
+  });
+
+  it("reports every missing required parameter in one validation error", async () => {
+    const res = await assume({});
+    expect(res.status).toBe(400);
+    const xml = await res.text();
+    expect(xml).toContain("<Code>ValidationError</Code>");
+    expect(xml).toContain("3 validation errors detected:");
+    expect(xml).toContain("Value null at &apos;roleArn&apos; failed to satisfy constraint: Member must not be null");
+    expect(xml).toContain("Value null at &apos;roleSessionName&apos;");
+    expect(xml).toContain("Value null at &apos;webIdentityToken&apos;");
+  });
+
+  it("validates the session name and duration bounds", async () => {
+    for (const [fields, expected] of [
+      [{ RoleSessionName: "has space" }, "Member must satisfy regular expression pattern"],
+      [{ RoleSessionName: "a" }, "Member must have length greater than or equal to 2"],
+      [{ DurationSeconds: "899" }, "Member must have value greater than or equal to 900"],
+      [{ DurationSeconds: "43201" }, "Member must have value less than or equal to 43200"],
+      [{ DurationSeconds: "1.5" }, "at &apos;durationSeconds&apos;"],
+    ] as const) {
+      const res = await assume({
+        RoleArn: roleArn,
+        RoleSessionName: "deploy",
+        WebIdentityToken: idToken(claims),
+        ...fields,
+      });
+      expect(res.status).toBe(400);
+      const xml = await res.text();
+      expect(xml).toContain("1 validation error detected:");
+      expect(xml).toContain(expected);
+    }
+  });
+});
+
+describe("AWS plugin - KMS", () => {
+  let app: Hono<AppEnv>;
+  const keyId = "1234abcd-12ab-34cd-56ef-1234567890ab";
+  const keyArn = `arn:aws:kms:us-east-1:123456789012:key/${keyId}`;
+
+  beforeEach(() => {
+    const created = createTestApp();
+    app = created.app;
+    seedFromConfig(created.store, base, { kms: { keys: [{ key_id: keyId, aliases: ["alias/app-key"] }] } });
+  });
+
+  async function kms(operation: string, body: unknown) {
+    const res = await app.request(`${base}/kms/`, {
+      method: "POST",
+      headers: {
+        ...authHeaders(),
+        "Content-Type": "application/x-amz-json-1.1",
+        "X-Amz-Target": `TrentService.${operation}`,
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+    return { status: res.status, headers: res.headers, json: (await res.json()) as Record<string, any> };
+  }
+
+  const plaintext = Buffer.from([0, 1, 2, 250, 255]).toString("base64");
+
+  it("encrypts and decrypts with a key ID, key ARN, alias name, or alias ARN", async () => {
+    for (const identifier of [keyId, keyArn, "alias/app-key", "arn:aws:kms:us-east-1:123456789012:alias/app-key"]) {
+      const encrypted = await kms("Encrypt", { KeyId: identifier, Plaintext: plaintext });
+      expect(encrypted.status).toBe(200);
+      expect(encrypted.headers.get("content-type")).toBe("application/x-amz-json-1.1");
+      expect(encrypted.json).toMatchObject({ KeyId: keyArn, EncryptionAlgorithm: "SYMMETRIC_DEFAULT" });
+      expect(encrypted.json.CiphertextBlob).not.toContain(plaintext);
+
+      const decrypted = await kms("Decrypt", { CiphertextBlob: encrypted.json.CiphertextBlob });
+      expect(decrypted.status).toBe(200);
+      expect(decrypted.json).toMatchObject({
+        KeyId: keyArn,
+        Plaintext: plaintext,
+        EncryptionAlgorithm: "SYMMETRIC_DEFAULT",
+      });
+      expect(decrypted.json.KeyMaterialId).toMatch(/^[0-9a-f]{64}$/);
+    }
+  });
+
+  it("requires the same encryption context to decrypt", async () => {
+    const encrypted = await kms("Encrypt", {
+      KeyId: keyId,
+      Plaintext: plaintext,
+      EncryptionContext: { tenant: "acme", purpose: "test" },
+    });
+    const reordered = await kms("Decrypt", {
+      CiphertextBlob: encrypted.json.CiphertextBlob,
+      EncryptionContext: { purpose: "test", tenant: "acme" },
+    });
+    expect(reordered.status).toBe(200);
+    expect(reordered.json.Plaintext).toBe(plaintext);
+
+    for (const context of [undefined, { tenant: "other", purpose: "test" }, { tenant: "acme" }]) {
+      const res = await kms("Decrypt", { CiphertextBlob: encrypted.json.CiphertextBlob, EncryptionContext: context });
+      expect(res.status).toBe(400);
+      expect(res.json.__type).toBe("InvalidCiphertextException");
+    }
+  });
+
+  it("rejects tampered ciphertext", async () => {
+    const encrypted = await kms("Encrypt", { KeyId: keyId, Plaintext: plaintext });
+    const blob = Buffer.from(encrypted.json.CiphertextBlob, "base64");
+    blob[blob.length - 1] ^= 1;
+    const tampered = await kms("Decrypt", { CiphertextBlob: blob.toString("base64") });
+    expect(tampered.status).toBe(400);
+    expect(tampered.json.__type).toBe("InvalidCiphertextException");
+
+    const garbage = await kms("Decrypt", { CiphertextBlob: Buffer.from("not a kms blob").toString("base64") });
+    expect(garbage.json.__type).toBe("InvalidCiphertextException");
+  });
+
+  it("checks a Decrypt KeyId against the key that encrypted the data", async () => {
+    const created = await kms("CreateKey", {});
+    const otherKeyId = created.json.KeyMetadata.KeyId;
+    const encrypted = await kms("Encrypt", { KeyId: keyId, Plaintext: plaintext });
+
+    const matching = await kms("Decrypt", { CiphertextBlob: encrypted.json.CiphertextBlob, KeyId: "alias/app-key" });
+    expect(matching.status).toBe(200);
+
+    const wrong = await kms("Decrypt", { CiphertextBlob: encrypted.json.CiphertextBlob, KeyId: otherKeyId });
+    expect(wrong.status).toBe(400);
+    expect(wrong.json.__type).toBe("IncorrectKeyException");
+  });
+
+  it("returns NotFoundException for unknown keys and aliases", async () => {
+    const missingKey = await kms("Encrypt", { KeyId: "00000000-0000-4000-8000-000000000000", Plaintext: plaintext });
+    expect(missingKey.status).toBe(400);
+    expect(missingKey.json).toEqual({
+      __type: "NotFoundException",
+      message: "Key 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000000' does not exist",
+    });
+    expect(missingKey.headers.get("x-amzn-errortype")).toBe("NotFoundException");
+
+    const missingAlias = await kms("DescribeKey", { KeyId: "alias/missing" });
+    expect(missingAlias.json).toEqual({
+      __type: "NotFoundException",
+      message: "Alias arn:aws:kms:us-east-1:123456789012:alias/missing is not found.",
+    });
+  });
+
+  it("validates request members", async () => {
+    const missing = await kms("Encrypt", {});
+    expect(missing.status).toBe(400);
+    expect(missing.json.__type).toBe("ValidationException");
+    expect(missing.json.message).toBe(
+      "2 validation errors detected: Value null at 'keyId' failed to satisfy constraint: Member must not be null; " +
+        "Value null at 'plaintext' failed to satisfy constraint: Member must not be null",
+    );
+
+    const tooLarge = await kms("Encrypt", { KeyId: keyId, Plaintext: Buffer.alloc(4097).toString("base64") });
+    expect(tooLarge.json.message).toBe(
+      "1 validation error detected: Value at 'plaintext' failed to satisfy constraint: Member must have length less than or equal to 4096",
+    );
+
+    const badAlgorithm = await kms("Encrypt", { KeyId: keyId, Plaintext: plaintext, EncryptionAlgorithm: "AES" });
+    expect(badAlgorithm.json.__type).toBe("ValidationException");
+
+    const asymmetricAlgorithm = await kms("Encrypt", {
+      KeyId: keyId,
+      Plaintext: plaintext,
+      EncryptionAlgorithm: "RSAES_OAEP_SHA_256",
+    });
+    expect(asymmetricAlgorithm.json.__type).toBe("InvalidKeyUsageException");
+
+    const badContext = await kms("Encrypt", { KeyId: keyId, Plaintext: plaintext, EncryptionContext: { n: 1 } });
+    expect(badContext.json.__type).toBe("SerializationException");
+
+    const badJson = await kms("Encrypt", "{");
+    expect(badJson.json.__type).toBe("SerializationException");
+  });
+
+  it("honors DryRun", async () => {
+    const res = await kms("Encrypt", { KeyId: keyId, Plaintext: plaintext, DryRun: true });
+    expect(res.status).toBe(400);
+    expect(res.json.__type).toBe("DryRunOperationException");
+  });
+
+  it("creates, describes, and lists keys with pagination", async () => {
+    const created = await kms("CreateKey", { Description: "orders" });
+    expect(created.status).toBe(200);
+    const metadata = created.json.KeyMetadata;
+    expect(metadata).toMatchObject({
+      AWSAccountId: "123456789012",
+      Description: "orders",
+      Enabled: true,
+      KeyState: "Enabled",
+      KeyUsage: "ENCRYPT_DECRYPT",
+      KeySpec: "SYMMETRIC_DEFAULT",
+      Origin: "AWS_KMS",
+      KeyManager: "CUSTOMER",
+      EncryptionAlgorithms: ["SYMMETRIC_DEFAULT"],
+      MultiRegion: false,
+    });
+    expect(metadata.KeyId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(metadata.Arn).toBe(`arn:aws:kms:us-east-1:123456789012:key/${metadata.KeyId}`);
+    expect(typeof metadata.CreationDate).toBe("number");
+
+    const described = await kms("DescribeKey", { KeyId: metadata.Arn });
+    expect(described.json.KeyMetadata).toEqual(metadata);
+
+    // The default key, the seeded key, and the created key.
+    const firstPage = await kms("ListKeys", { Limit: 2 });
+    expect(firstPage.json.Keys).toHaveLength(2);
+    expect(firstPage.json.Truncated).toBe(true);
+    const secondPage = await kms("ListKeys", { Limit: 2, Marker: firstPage.json.NextMarker });
+    expect(secondPage.json).toEqual({ Keys: [{ KeyId: metadata.KeyId, KeyArn: metadata.Arn }], Truncated: false });
+
+    const badMarker = await kms("ListKeys", { Marker: "nope" });
+    expect(badMarker.json.__type).toBe("InvalidMarkerException");
+  });
+
+  it("rejects key types the emulator does not model", async () => {
+    const res = await kms("CreateKey", { KeySpec: "RSA_2048", KeyUsage: "ENCRYPT_DECRYPT" });
+    expect(res.status).toBe(400);
+    expect(res.json.__type).toBe("UnsupportedOperationException");
+  });
+
+  it("seeds a default key with the alias/emulate-default alias", async () => {
+    const res = await kms("DescribeKey", { KeyId: "alias/emulate-default" });
+    expect(res.status).toBe(200);
+    expect(res.json.KeyMetadata.Description).toBe("Default emulate key");
+  });
+
+  it("rejects a seeded key_id that is not a UUID", () => {
+    const { store } = createTestApp();
+    expect(() => seedFromConfig(store, base, { kms: { keys: [{ key_id: "my-key" }] } })).toThrow(/UUID/);
+  });
+
+  it("refuses to seed an alias that already points at another key", () => {
+    const { store } = createTestApp();
+    const aliases = getAwsStore(store).kmsAliases;
+    const defaultKeyId = aliases.findOneBy("alias_name", "alias/emulate-default")!.target_key_id;
+    expect(() =>
+      seedFromConfig(store, base, { kms: { keys: [{ key_id: keyId, aliases: ["alias/emulate-default"] }] } }),
+    ).toThrow(`KMS alias alias/emulate-default already points at key ${defaultKeyId}`);
+    expect(aliases.findOneBy("alias_name", "alias/emulate-default")!.target_key_id).toBe(defaultKeyId);
+
+    // Seeding the same key and alias again is not a conflict.
+    const config = { kms: { keys: [{ key_id: keyId, aliases: ["alias/app-key"] }] } };
+    seedFromConfig(store, base, config);
+    expect(() => seedFromConfig(store, base, config)).not.toThrow();
+    expect(aliases.findOneBy("alias_name", "alias/app-key")!.target_key_id).toBe(keyId);
+  });
+
+  it("rejects an unknown operation", async () => {
+    const res = await kms("ScheduleKeyDeletion", { KeyId: keyId });
+    expect(res.status).toBe(400);
+    expect(res.json.__type).toBe("UnknownOperationException");
   });
 });
 

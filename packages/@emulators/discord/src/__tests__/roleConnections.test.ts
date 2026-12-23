@@ -19,7 +19,7 @@ describe("discord application role connections", () => {
     expect(put.status).toBe(200);
 
     const got = await json<Array<{ key: string }>>(
-      await app.request(api(`/applications/${aid}/role-connections/metadata`), { headers: botHeaders() })
+      await app.request(api(`/applications/${aid}/role-connections/metadata`), { headers: botHeaders() }),
     );
     expect(got.some((m) => m.key === "level")).toBe(true);
   });
@@ -34,7 +34,7 @@ describe("discord application role connections", () => {
     });
     expect(put.status).toBe(200);
     const conn = await json<{ platform_name: string; metadata: Record<string, string> }>(
-      await app.request(api(`/users/@me/applications/${aid}/role-connection`), { headers: botHeaders() })
+      await app.request(api(`/users/@me/applications/${aid}/role-connection`), { headers: botHeaders() }),
     );
     expect(conn.platform_name).toBe("Steam");
     expect(conn.metadata.level).toBe("42");

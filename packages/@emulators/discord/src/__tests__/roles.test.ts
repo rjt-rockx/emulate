@@ -119,7 +119,11 @@ describe("roles — full surface and parity", () => {
     const updated = await json<Record<string, unknown>>(res);
     // The serializer emits `colors` on the role object.
     expect(updated.colors).toBeDefined();
-    const colors = updated.colors as { primary_color: number; secondary_color: number | null; tertiary_color: number | null };
+    const colors = updated.colors as {
+      primary_color: number;
+      secondary_color: number | null;
+      tertiary_color: number | null;
+    };
     expect(colors.primary_color).toBe(0xff0000);
     expect(colors.secondary_color).toBe(0x00ff00);
     expect(colors.tertiary_color).toBeNull();
@@ -242,10 +246,10 @@ describe("roles — hierarchy enforcement (opt-in)", () => {
     // A target member to receive the high role.
     const target = ds.members.findBy("guild_snowflake", gid).find((m) => m.user_snowflake !== botUser)!;
 
-    const res = await app.request(
-      api(`/guilds/${gid}/members/${target.user_snowflake}/roles/${high.snowflake}`),
-      { method: "PUT", headers: botHeaders() },
-    );
+    const res = await app.request(api(`/guilds/${gid}/members/${target.user_snowflake}/roles/${high.snowflake}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(403);
     expect((await json<{ code: number }>(res)).code).toBe(50013);
   });

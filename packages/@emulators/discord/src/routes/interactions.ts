@@ -19,7 +19,11 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
     const ds = getDiscordStore(store);
     const interaction = ds.interactions.findOneBy("snowflake", c.req.param("interactionId"));
     // Unknown id/token, or a token whose 15-minute window has elapsed -> 10062.
-    if (!interaction || interaction.token !== c.req.param("token") || new Date(interaction.expires_at).getTime() < Date.now()) {
+    if (
+      !interaction ||
+      interaction.token !== c.req.param("token") ||
+      new Date(interaction.expires_at).getTime() < Date.now()
+    ) {
       return discordError(c, 404, "Unknown interaction", 10062);
     }
     // The initial response may be sent exactly once; a second ack -> 40060.
@@ -37,7 +41,9 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
           errors: {
             data: {
               flags: {
-                _errors: [{ code: "MESSAGE_FLAG_NOT_SETTABLE", message: "This flag cannot be set on an interaction response." }],
+                _errors: [
+                  { code: "MESSAGE_FLAG_NOT_SETTABLE", message: "This flag cannot be set on an interaction response." },
+                ],
               },
             },
           },
@@ -86,10 +92,7 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
       // - `activity_instance` only for LAUNCH_ACTIVITY (12)
       // - `response_message_loading` is true on a DEFERRED callback
       const resourceExtra: Record<string, unknown> = {};
-      if (
-        (callbackType === 4 || callbackType === 7) &&
-        message
-      ) {
+      if ((callbackType === 4 || callbackType === 7) && message) {
         resourceExtra.message = toAPIMessage(message, ds);
       }
       if (callbackType === 12) {

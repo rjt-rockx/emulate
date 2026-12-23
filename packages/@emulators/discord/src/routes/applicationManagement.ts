@@ -12,14 +12,21 @@ import type { DiscordApplication, DiscordApplicationEmoji } from "../entities.js
  * leniently (accepted) so configs/tests without a live server still work; a reachable endpoint
  * that fails to PONG is rejected.
  */
-async function validateInteractionsEndpoint(url: string, app: DiscordApplication): Promise<{ ok: boolean; reachable: boolean }> {
+async function validateInteractionsEndpoint(
+  url: string,
+  app: DiscordApplication,
+): Promise<{ ok: boolean; reachable: boolean }> {
   const payload = JSON.stringify({ type: 1, application_id: app.snowflake });
   const timestamp = Math.floor(Date.now() / 1000).toString();
   const signature = signInteraction(timestamp, payload, app.private_key);
   try {
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Signature-Ed25519": signature, "X-Signature-Timestamp": timestamp },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Signature-Ed25519": signature,
+        "X-Signature-Timestamp": timestamp,
+      },
       body: payload,
     });
     const data = (await res.json().catch(() => null)) as { type?: number } | null;
@@ -106,7 +113,11 @@ function getApplicationExtras(application: DiscordApplication, store: DiscordRou
   return store.getData<ApplicationExtras>(APP_EXTRAS_KEY(application.snowflake)) ?? {};
 }
 
-function setApplicationExtras(application: DiscordApplication, store: DiscordRouteContext["store"], extras: ApplicationExtras): void {
+function setApplicationExtras(
+  application: DiscordApplication,
+  store: DiscordRouteContext["store"],
+  extras: ApplicationExtras,
+): void {
   store.setData<ApplicationExtras>(APP_EXTRAS_KEY(application.snowflake), extras);
 }
 
@@ -132,13 +143,14 @@ export function toAPIApplication(
     botUser;
   const extras = getApplicationExtras(application, store);
   // Approximate count of guilds the bot user is a member of.
-  const approximateGuildCount = botUser
-    ? ds.members.findBy("user_snowflake", botUser.snowflake).length
-    : 0;
+  const approximateGuildCount = botUser ? ds.members.findBy("user_snowflake", botUser.snowflake).length : 0;
   // Approximate count of user installs for this application (application.mdx:39).
-  const approximateUserInstallCount = ds.tokens.all().filter(
-    (t: { type: string; application_snowflake: string | null }) => t.type === "bearer" && t.application_snowflake === application.snowflake,
-  ).length;
+  const approximateUserInstallCount = ds.tokens
+    .all()
+    .filter(
+      (t: { type: string; application_snowflake: string | null }) =>
+        t.type === "bearer" && t.application_snowflake === application.snowflake,
+    ).length;
   // Approximate count of user authorizations for this application (application.mdx:40).
   // Modeled as the same set: each active bearer token represents an authorization.
   const approximateUserAuthorizationCount = approximateUserInstallCount;
@@ -247,7 +259,10 @@ export function applicationManagementRoutes(ctx: DiscordRouteContext): void {
   // Both share one handler; `resolveApp` differs only in how the target application is located.
   const patchApplication = async (
     c: Context<AppEnv>,
-    resolveApp: (ds: ReturnType<typeof getDiscordStore>, authApp: DiscordApplication | null | undefined) => DiscordApplication | undefined,
+    resolveApp: (
+      ds: ReturnType<typeof getDiscordStore>,
+      authApp: DiscordApplication | null | undefined,
+    ) => DiscordApplication | undefined,
   ): Promise<Response> => {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
@@ -268,7 +283,12 @@ export function applicationManagementRoutes(ctx: DiscordRouteContext): void {
           return discordError(c, 400, "Invalid Form Body", 50035, {
             errors: {
               interactions_endpoint_url: {
-                _errors: [{ code: "INTERACTIONS_ENDPOINT_URL_VALIDATION", message: "The specified interactions endpoint URL could not be verified." }],
+                _errors: [
+                  {
+                    code: "INTERACTIONS_ENDPOINT_URL_VALIDATION",
+                    message: "The specified interactions endpoint URL could not be verified.",
+                  },
+                ],
               },
             },
           });

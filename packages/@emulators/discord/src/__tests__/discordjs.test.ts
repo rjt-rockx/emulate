@@ -49,7 +49,12 @@ describe("discord.js integration", () => {
   it("creates and manages resources through discord.js (strict client-side parsing)", async () => {
     emu = await startDiscordTestEmulator();
     client = new Client({
-      intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildMembers, GatewayIntentBits.MessageContent],
+      intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.GuildMembers,
+        GatewayIntentBits.MessageContent,
+      ],
       rest: { api: `${emu.baseUrl}/api` },
     });
     client.on(Events.Error, () => {});
@@ -65,7 +70,11 @@ describe("discord.js integration", () => {
     expect(role.name).toBe("djs-role");
     expect(role.color).toBe(0x00ff00);
 
-    const channel = (await guild.channels.create({ name: "djs-chan", type: ChannelType.GuildText, topic: "made by djs" })) as TextChannel;
+    const channel = (await guild.channels.create({
+      name: "djs-chan",
+      type: ChannelType.GuildText,
+      topic: "made by djs",
+    })) as TextChannel;
     expect(channel.name).toBe("djs-chan");
     expect(channel.type).toBe(ChannelType.GuildText);
 

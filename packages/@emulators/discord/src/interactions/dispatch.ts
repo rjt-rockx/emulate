@@ -51,7 +51,10 @@ export interface InteractionResponse {
 
 const ORIGINALS_KEY = "discord.interaction.originals";
 
-function originals(store: { getData<V>(k: string): V | undefined; setData<V>(k: string, v: V): void }): Map<string, string> {
+function originals(store: {
+  getData<V>(k: string): V | undefined;
+  setData<V>(k: string, v: V): void;
+}): Map<string, string> {
   let map = store.getData<Map<string, string>>(ORIGINALS_KEY);
   if (!map) {
     map = new Map();
@@ -103,10 +106,7 @@ export function applyInteractionResponse(
     return {};
   }
 
-  if (
-    response.type === InteractionResponseType.ChannelMessageWithSource &&
-    interaction.channel_snowflake
-  ) {
+  if (response.type === InteractionResponseType.ChannelMessageWithSource && interaction.channel_snowflake) {
     const data = response.data ?? {};
     const flags = typeof data.flags === "number" ? data.flags : 0;
     const message = createMessage(ds, {

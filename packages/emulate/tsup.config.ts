@@ -1,4 +1,5 @@
 import { defineConfig } from "tsup";
+import { emitTypes } from "../../scripts/emit-types.mjs";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -21,15 +22,14 @@ const shared = {
   define: {
     PKG_VERSION: JSON.stringify(pkg.version),
   },
-  // ws (used by the bundled @emulators/discord gateway) is CommonJS; keep it external so
-  // its internal require() calls run in a real CJS context instead of being bundled into ESM.
+  // ws (used by the bundled @emulators/discord gateway) is CommonJS, so its require() calls need a real CJS context.
   external: ["ws"],
 };
 
 export default defineConfig([
   {
     ...shared,
-    entry: ["src/index.ts"],
+    entry: ["src/index.ts", "src/project-worker.ts"],
     format: ["esm"],
     dts: false,
     clean: true,
@@ -45,11 +45,14 @@ export default defineConfig([
     ...shared,
     entry: ["src/api.ts"],
     format: ["esm"],
-    dts: true,
+    dts: false,
     clean: false,
     splitting: true,
     sourcemap: true,
     noExternal: [/^@emulators\//],
-    onSuccess: copyFonts,
+    onSuccess: async () => {
+      await copyFonts();
+      emitTypes(__dirname, { bundle: true });
+    },
   },
 ]);

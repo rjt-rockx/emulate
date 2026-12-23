@@ -45,7 +45,13 @@ function buildResolved(
   targetSnowflake: string | undefined,
   commandType: number,
 ): Record<string, Record<string, unknown>> | undefined {
-  const resolved: Record<string, Record<string, unknown>> = { users: {}, members: {}, roles: {}, channels: {}, messages: {} };
+  const resolved: Record<string, Record<string, unknown>> = {
+    users: {},
+    members: {},
+    roles: {},
+    channels: {},
+    messages: {},
+  };
   const addUser = (uid: string): void => {
     const u = ds.users.findOneBy("snowflake", uid);
     if (!u) return;
@@ -113,10 +119,11 @@ export function buildInteraction(ds: DiscordStore, input: TriggerInput): BuiltIn
   const token = `disc_int_${randomBytes(24).toString("hex")}`;
 
   let data: Record<string, unknown> | undefined;
-  if (input.type === InteractionType.ApplicationCommand || input.type === InteractionType.ApplicationCommandAutocomplete) {
-    const command = input.commandName
-      ? ds.commands.all().find((cmd) => cmd.name === input.commandName)
-      : undefined;
+  if (
+    input.type === InteractionType.ApplicationCommand ||
+    input.type === InteractionType.ApplicationCommandAutocomplete
+  ) {
+    const command = input.commandName ? ds.commands.all().find((cmd) => cmd.name === input.commandName) : undefined;
     const commandType = command?.type ?? 1;
     data = {
       id: command?.snowflake ?? snowflake(),
@@ -156,7 +163,10 @@ export function buildInteraction(ds: DiscordStore, input: TriggerInput): BuiltIn
   // when a channel is in context). discord.py's `has_permissions` checks read ONLY this field — without
   // it, every permission-gated command is rejected, even for the guild owner.
   const memberPermissions = guildSnowflake
-    ? (channel ? computePermissions(ds, user.snowflake, channel.snowflake) : computeGuildPermissions(ds, user.snowflake, guildSnowflake)).toString()
+    ? (channel
+        ? computePermissions(ds, user.snowflake, channel.snowflake)
+        : computeGuildPermissions(ds, user.snowflake, guildSnowflake)
+      ).toString()
     : undefined;
   const message = input.messageSnowflake ? ds.messages.findOneBy("snowflake", input.messageSnowflake) : undefined;
 
@@ -186,7 +196,11 @@ export function buildInteraction(ds: DiscordStore, input: TriggerInput): BuiltIn
     attachment_size_limit: 26_214_400,
     ...(guildSnowflake ? { guild_locale: "en-US" } : {}),
     ...(guildSnowflake
-      ? { member: member ? { ...toAPIMember(member, ds), user: toAPIUser(user), permissions: memberPermissions } : { user: toAPIUser(user) } }
+      ? {
+          member: member
+            ? { ...toAPIMember(member, ds), user: toAPIUser(user), permissions: memberPermissions }
+            : { user: toAPIUser(user) },
+        }
       : { user: toAPIUser(user) }),
     ...(message ? { message: toAPIMessage(message, ds) } : {}),
   };

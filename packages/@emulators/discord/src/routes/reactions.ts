@@ -2,7 +2,15 @@ import type { Context, AppEnv } from "@emulators/core";
 import type { DiscordRouteContext } from "../context.js";
 import { getDiscordStore } from "../store.js";
 import type { DiscordStore } from "../store.js";
-import { requireBot, requireUser, unknownMessage, unknownEmoji, discordError, toAPIUser, toAPIMember } from "../helpers.js";
+import {
+  requireBot,
+  requireUser,
+  unknownMessage,
+  unknownEmoji,
+  discordError,
+  toAPIUser,
+  toAPIMember,
+} from "../helpers.js";
 import { Intents } from "../gateway/intents.js";
 
 interface ParsedEmoji {
@@ -46,7 +54,9 @@ export function reactionsRoutes(ctx: DiscordRouteContext): void {
 
   // Add the authed user's reaction.
   app.put("/api/v:version/channels/:channelId/messages/:messageId/reactions/:emoji/@me", (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const channelId = c.req.param("channelId");
     const messageId = c.req.param("messageId");
     const message = resolveMessage(channelId, messageId);
@@ -60,7 +70,8 @@ export function reactionsRoutes(ctx: DiscordRouteContext): void {
     );
     // For a custom emoji that is not already on the message, verify it exists in the emoji store.
     const emojiAlreadyOnMessage = distinctEmoji.has(reactionKey(emoji.name, emoji.id));
-    if (emoji.id !== null && !emojiAlreadyOnMessage && !ds.emojis.findOneBy("snowflake", emoji.id)) return unknownEmoji(c);
+    if (emoji.id !== null && !emojiAlreadyOnMessage && !ds.emojis.findOneBy("snowflake", emoji.id))
+      return unknownEmoji(c);
     // A message may carry at most 20 distinct emoji. Adding a NEW distinct emoji past that cap is
     // rejected; reacting with an emoji already present on the message is always allowed.
     if (!already && !emojiAlreadyOnMessage && distinctEmoji.size >= MAX_DISTINCT_EMOJI) {
@@ -79,7 +90,9 @@ export function reactionsRoutes(ctx: DiscordRouteContext): void {
       });
     }
     const reactingMember = message.guild_snowflake
-      ? ds.members.findBy("guild_snowflake", message.guild_snowflake).find((m) => m.user_snowflake === auth.user!.snowflake)
+      ? ds.members
+          .findBy("guild_snowflake", message.guild_snowflake)
+          .find((m) => m.user_snowflake === auth.user!.snowflake)
       : undefined;
     bus.publish({
       t: "MESSAGE_REACTION_ADD",
@@ -130,18 +143,23 @@ export function reactionsRoutes(ctx: DiscordRouteContext): void {
   };
 
   app.delete("/api/v:version/channels/:channelId/messages/:messageId/reactions/:emoji/@me", (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth } = g;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth } = g;
     return removeUserReaction(c, auth.user!.snowflake);
   });
 
   app.delete("/api/v:version/channels/:channelId/messages/:messageId/reactions/:emoji/:userId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
     return removeUserReaction(c, c.req.param("userId"));
   });
 
   // List users who reacted with a given emoji. Honors `type` (0 NORMAL / 1 BURST), `after`, `limit`.
   app.get("/api/v:version/channels/:channelId/messages/:messageId/reactions/:emoji", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const messageId = c.req.param("messageId");
     if (!resolveMessage(c.req.param("channelId"), messageId)) return unknownMessage(c);
     const emoji = parseEmoji(c.req.param("emoji"), ds);
@@ -164,7 +182,9 @@ export function reactionsRoutes(ctx: DiscordRouteContext): void {
 
   // Remove all reactions for a specific emoji.
   app.delete("/api/v:version/channels/:channelId/messages/:messageId/reactions/:emoji", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const channelId = c.req.param("channelId");
     const messageId = c.req.param("messageId");
     const message = resolveMessage(channelId, messageId);
@@ -192,7 +212,9 @@ export function reactionsRoutes(ctx: DiscordRouteContext): void {
 
   // Remove all reactions on the message.
   app.delete("/api/v:version/channels/:channelId/messages/:messageId/reactions", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const channelId = c.req.param("channelId");
     const messageId = c.req.param("messageId");
     const message = resolveMessage(channelId, messageId);

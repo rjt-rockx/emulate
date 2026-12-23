@@ -1,6 +1,15 @@
 import type { DiscordRouteContext } from "../context.js";
 import { getDiscordStore } from "../store.js";
-import { getAuth, requireBot, requireUser, unauthorized, notFound, toAPIMessage, redactMessageContent, snowflake } from "../helpers.js";
+import {
+  getAuth,
+  requireBot,
+  requireUser,
+  unauthorized,
+  notFound,
+  toAPIMessage,
+  redactMessageContent,
+  snowflake,
+} from "../helpers.js";
 import { createMessage } from "../factories.js";
 import { Intents } from "../gateway/intents.js";
 
@@ -41,14 +50,24 @@ export function miscRoutes(ctx: DiscordRouteContext): void {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const action = typeof body.action === "string" ? body.action : "event";
     const repo = (body.repository as { full_name?: string } | undefined)?.full_name ?? "repository";
-    const result = await executeCompat(c.req.param("webhookId"), c.req.param("token"), `GitHub: ${action} on ${repo}`, c.req.query("wait") === "true");
+    const result = await executeCompat(
+      c.req.param("webhookId"),
+      c.req.param("token"),
+      `GitHub: ${action} on ${repo}`,
+      c.req.query("wait") === "true",
+    );
     if (result === null && c.req.query("wait") === "true") return notFound(c);
     return result ? c.json(result) : new Response(null, { status: 204 });
   });
 
   app.post("/api/v:version/webhooks/:webhookId/:token/slack", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { text?: string };
-    const result = await executeCompat(c.req.param("webhookId"), c.req.param("token"), body.text ?? "", c.req.query("wait") === "true");
+    const result = await executeCompat(
+      c.req.param("webhookId"),
+      c.req.param("token"),
+      body.text ?? "",
+      c.req.query("wait") === "true",
+    );
     if (result === null && c.req.query("wait") === "true") return notFound(c);
     return result ? c.json(result) : new Response(null, { status: 204 });
   });
@@ -71,7 +90,12 @@ export function miscRoutes(ctx: DiscordRouteContext): void {
     const offset = Number.isFinite(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
     const matches = ds.messages
       .findBy("guild_snowflake", guildId)
-      .filter((m) => (!content || m.content.toLowerCase().includes(content)) && (!authorId || m.author_snowflake === authorId) && (!channelId || m.channel_snowflake === channelId))
+      .filter(
+        (m) =>
+          (!content || m.content.toLowerCase().includes(content)) &&
+          (!authorId || m.author_snowflake === authorId) &&
+          (!channelId || m.channel_snowflake === channelId),
+      )
       .sort((a, b) => (BigInt(a.snowflake) < BigInt(b.snowflake) ? 1 : -1));
     const total_results = matches.length;
     const page = matches.slice(offset, offset + limit);
@@ -108,7 +132,10 @@ export function miscRoutes(ctx: DiscordRouteContext): void {
     const guildId = c.req.param("guildId");
     const guild = ds.guilds.findOneBy("snowflake", guildId);
     if (!guild) return notFound(c);
-    const body = (await c.req.json().catch(() => ({}))) as { invites_disabled_until?: string | null; dms_disabled_until?: string | null };
+    const body = (await c.req.json().catch(() => ({}))) as {
+      invites_disabled_until?: string | null;
+      dms_disabled_until?: string | null;
+    };
     const data = {
       invites_disabled_until: body.invites_disabled_until ?? null,
       dms_disabled_until: body.dms_disabled_until ?? null,

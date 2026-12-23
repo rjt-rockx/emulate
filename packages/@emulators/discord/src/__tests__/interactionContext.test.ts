@@ -1,6 +1,13 @@
 import { describe, it, expect, afterEach } from "vitest";
 import WebSocket from "ws";
-import { createDiscordTestApp, startDiscordTestEmulator, api, botHeaders, json, type RunningDiscordEmulator } from "./helpers.js";
+import {
+  createDiscordTestApp,
+  startDiscordTestEmulator,
+  api,
+  botHeaders,
+  json,
+  type RunningDiscordEmulator,
+} from "./helpers.js";
 import { getDiscordStore } from "../store.js";
 import { buildInteraction, InteractionType } from "../interactions/trigger.js";
 import { MessageFlags } from "../helpers.js";
@@ -86,7 +93,12 @@ describe("ephemeral interaction responses", () => {
       ws.once("open", () => r());
       ws.once("error", j);
     });
-    ws.send(JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildMessages | Intents.MessageContent } }));
+    ws.send(
+      JSON.stringify({
+        op: GatewayOpcodes.Identify,
+        d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildMessages | Intents.MessageContent },
+      }),
+    );
     await new Promise<void>((r) => {
       const check = () => (frames.some((f) => f.t === "READY") ? r() : setTimeout(check, 20));
       check();

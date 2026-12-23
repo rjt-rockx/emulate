@@ -422,7 +422,9 @@ describe("guild.mdx — Modify Guild", () => {
     store.setData("discord.enforce_permissions", true);
     const ds = getDiscordStore(store);
     // Ensure developer is a guild member with no privileged roles (no ADMINISTRATOR).
-    const alreadyMember = ds.members.findBy("guild_snowflake", guildId).some((m) => m.user_snowflake === developerSnowflake);
+    const alreadyMember = ds.members
+      .findBy("guild_snowflake", guildId)
+      .some((m) => m.user_snowflake === developerSnowflake);
     if (!alreadyMember) {
       addGuildMember(ds, guildId, developerSnowflake, {});
     }
@@ -671,7 +673,9 @@ describe("guild.mdx — Ban endpoints", () => {
       headers: botHeaders(),
     });
     expect(unbanRes.status).toBe(204);
-    const afterUnban = await app.request(api(`/guilds/${guildId}/bans/${developerSnowflake}`), { headers: botHeaders() });
+    const afterUnban = await app.request(api(`/guilds/${guildId}/bans/${developerSnowflake}`), {
+      headers: botHeaders(),
+    });
     expect(afterUnban.status).toBe(404);
     expect(((await afterUnban.json()) as { code: number }).code).toBe(10026);
   });
@@ -918,7 +922,9 @@ describe("guild.mdx — Integration endpoints", () => {
     const integrationId = created.id as string;
 
     // Get.
-    const getRes = await app.request(api(`/guilds/${guildId}/integrations/${integrationId}`), { headers: botHeaders() });
+    const getRes = await app.request(api(`/guilds/${guildId}/integrations/${integrationId}`), {
+      headers: botHeaders(),
+    });
     expect(getRes.status).toBe(200);
     const fetched = (await getRes.json()) as Record<string, unknown>;
     expect(fetched.id).toBe(integrationId);
@@ -941,7 +947,9 @@ describe("guild.mdx — Integration endpoints", () => {
     expect(deleteRes.status).toBe(204);
 
     // Verify gone.
-    const missingRes = await app.request(api(`/guilds/${guildId}/integrations/${integrationId}`), { headers: botHeaders() });
+    const missingRes = await app.request(api(`/guilds/${guildId}/integrations/${integrationId}`), {
+      headers: botHeaders(),
+    });
     expect(missingRes.status).toBe(404);
   });
 
@@ -1199,15 +1207,23 @@ describe("guild.mdx — Add and Remove Guild Member", () => {
     const { guildId, developerSnowflake } = ids(store);
     const ds = getDiscordStore(store);
     // Ensure developer is a member.
-    const already = ds.members.findBy("guild_snowflake", guildId).some((m: DiscordGuildMember) => m.user_snowflake === developerSnowflake);
+    const already = ds.members
+      .findBy("guild_snowflake", guildId)
+      .some((m: DiscordGuildMember) => m.user_snowflake === developerSnowflake);
     if (!already) {
       ds.members.insert({
         guild_snowflake: guildId,
         user_snowflake: developerSnowflake,
-        nick: null, avatar: null, role_snowflakes: [],
+        nick: null,
+        avatar: null,
+        role_snowflakes: [],
         joined_at: new Date().toISOString(),
-        premium_since: null, deaf: false, mute: false,
-        pending: false, communication_disabled_until: null, flags: 0,
+        premium_since: null,
+        deaf: false,
+        mute: false,
+        pending: false,
+        communication_disabled_until: null,
+        flags: 0,
       });
     }
     const res = await app.request(api(`/guilds/${guildId}/members/${developerSnowflake}`), {
@@ -1216,7 +1232,9 @@ describe("guild.mdx — Add and Remove Guild Member", () => {
     });
     expect(res.status).toBe(204);
     // Verify the member is gone.
-    const gone = ds.members.findBy("guild_snowflake", guildId).find((m: DiscordGuildMember) => m.user_snowflake === developerSnowflake);
+    const gone = ds.members
+      .findBy("guild_snowflake", guildId)
+      .find((m: DiscordGuildMember) => m.user_snowflake === developerSnowflake);
     expect(gone).toBeUndefined();
   });
 });
@@ -1286,10 +1304,9 @@ describe("guild.mdx — Ban list before/after pagination precedence", () => {
     // Use a pivot snowflake that is strictly greater than any seeded user id
     // so that `before=<pivot>` returns entries and `after=<pivot>` would return none.
     const pivotId = "9999999999999999999";
-    const bothRes = await app.request(
-      api(`/guilds/${guildId}/bans?before=${pivotId}&after=0&limit=100`),
-      { headers: botHeaders() },
-    );
+    const bothRes = await app.request(api(`/guilds/${guildId}/bans?before=${pivotId}&after=0&limit=100`), {
+      headers: botHeaders(),
+    });
     expect(bothRes.status).toBe(200);
     const bansWithBoth = (await bothRes.json()) as Array<{ user: { id: string } }>;
 
@@ -1300,18 +1317,16 @@ describe("guild.mdx — Ban list before/after pagination precedence", () => {
     }
 
     // Confirm that using only after=<same pivot> returns NO bans (pivot is beyond all ids).
-    const afterOnlyRes = await app.request(
-      api(`/guilds/${guildId}/bans?after=${pivotId}&limit=100`),
-      { headers: botHeaders() },
-    );
+    const afterOnlyRes = await app.request(api(`/guilds/${guildId}/bans?after=${pivotId}&limit=100`), {
+      headers: botHeaders(),
+    });
     const bansAfterOnly = (await afterOnlyRes.json()) as Array<unknown>;
     expect(bansAfterOnly.length).toBe(0);
 
     // And using only before=<pivot> returns all bans (same set as the combined query).
-    const beforeOnlyRes = await app.request(
-      api(`/guilds/${guildId}/bans?before=${pivotId}&limit=100`),
-      { headers: botHeaders() },
-    );
+    const beforeOnlyRes = await app.request(api(`/guilds/${guildId}/bans?before=${pivotId}&limit=100`), {
+      headers: botHeaders(),
+    });
     const bansBeforeOnly = (await beforeOnlyRes.json()) as Array<{ user: { id: string } }>;
     expect(bansBeforeOnly.length).toBe(bansWithBoth.length);
   });

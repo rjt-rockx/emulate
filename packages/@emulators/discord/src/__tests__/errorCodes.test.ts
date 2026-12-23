@@ -27,7 +27,10 @@ describe("resource-specific error codes", () => {
   it("unknown message on pin -> 10008", async () => {
     const { app, store } = createDiscordTestApp();
     const { general: channel } = seededIds(store);
-    const res = await app.request(api(`/channels/${channel}/pins/999999999999999999`), { method: "PUT", headers: botHeaders() });
+    const res = await app.request(api(`/channels/${channel}/pins/999999999999999999`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(404);
     expect((await json<{ code: number }>(res)).code).toBe(10008);
   });

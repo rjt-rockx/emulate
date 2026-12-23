@@ -28,7 +28,11 @@ function ctx(store: ReturnType<typeof createDiscordTestApp>["store"]) {
   };
 }
 
-async function post(app: ReturnType<typeof createDiscordTestApp>["app"], channel: string, body: unknown): Promise<Json> {
+async function post(
+  app: ReturnType<typeof createDiscordTestApp>["app"],
+  channel: string,
+  body: unknown,
+): Promise<Json> {
   const res = await app.request(api(`/channels/${channel}/messages`), {
     method: "POST",
     headers: botHeaders(),
@@ -411,7 +415,9 @@ describe("message.mdx — Get Channel Message(s)", () => {
     const { general } = ctx(store);
     const a = await post(app, general, { content: "a" });
     const b = await post(app, general, { content: "b" });
-    const list = (await (await app.request(api(`/channels/${general}/messages`), { headers: botHeaders() })).json()) as Array<Json>;
+    const list = (await (
+      await app.request(api(`/channels/${general}/messages`), { headers: botHeaders() })
+    ).json()) as Array<Json>;
     const ai = list.findIndex((m) => m.id === a.id);
     const bi = list.findIndex((m) => m.id === b.id);
     expect(bi).toBeLessThan(ai); // b (newer) before a (older)
@@ -422,7 +428,9 @@ describe("message.mdx — Get Channel Message(s)", () => {
     const { general } = ctx(store);
     await post(app, general, { content: "a" });
     await post(app, general, { content: "b" });
-    const list = (await (await app.request(api(`/channels/${general}/messages?limit=1`), { headers: botHeaders() })).json()) as Array<Json>;
+    const list = (await (
+      await app.request(api(`/channels/${general}/messages?limit=1`), { headers: botHeaders() })
+    ).json()) as Array<Json>;
     expect(list).toHaveLength(1);
   });
 
@@ -514,7 +522,11 @@ describe("message.mdx — Create Message validation", () => {
     const res = await app.request(api(`/channels/${general}/messages`), {
       method: "POST",
       headers: botHeaders(),
-      body: JSON.stringify({ content: "Hello, World!", tts: false, embeds: [{ title: "Hello, Embed!", description: "..." }] }),
+      body: JSON.stringify({
+        content: "Hello, World!",
+        tts: false,
+        embeds: [{ title: "Hello, Embed!", description: "..." }],
+      }),
     });
     expect(res.status).toBe(200);
     const m = await json<Json>(res);
@@ -678,7 +690,10 @@ describe("message.mdx — Delete & Bulk Delete", () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
     const m = await post(app, general, { content: "x" });
-    const res = await app.request(api(`/channels/${general}/messages/${m.id}`), { method: "DELETE", headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general}/messages/${m.id}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(204);
     const after = await app.request(api(`/channels/${general}/messages/${m.id}`), { headers: botHeaders() });
     expect(after.status).toBe(404);
@@ -687,7 +702,10 @@ describe("message.mdx — Delete & Bulk Delete", () => {
   it("Delete Message for an unknown id returns 10008", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
-    const res = await app.request(api(`/channels/${general}/messages/999999999999999999`), { method: "DELETE", headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general}/messages/999999999999999999`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(404);
     expect((await json<{ code: number }>(res)).code).toBe(10008);
   });
@@ -703,8 +721,12 @@ describe("message.mdx — Delete & Bulk Delete", () => {
       body: JSON.stringify({ messages: [a.id, b.id] }),
     });
     expect(res.status).toBe(204);
-    expect((await app.request(api(`/channels/${general}/messages/${a.id}`), { headers: botHeaders() })).status).toBe(404);
-    expect((await app.request(api(`/channels/${general}/messages/${b.id}`), { headers: botHeaders() })).status).toBe(404);
+    expect((await app.request(api(`/channels/${general}/messages/${a.id}`), { headers: botHeaders() })).status).toBe(
+      404,
+    );
+    expect((await app.request(api(`/channels/${general}/messages/${b.id}`), { headers: botHeaders() })).status).toBe(
+      404,
+    );
   });
 
   it("Bulk Delete rejects fewer than 2 messages -> 50034", async () => {
@@ -847,7 +869,9 @@ describe("message.mdx — Reaction endpoints", () => {
       headers: botHeaders(),
     });
     expect(add.status).toBe(204);
-    const users = (await (await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}`), { headers: botHeaders() })).json()) as Array<Json>;
+    const users = (await (
+      await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}`), { headers: botHeaders() })
+    ).json()) as Array<Json>;
     expect(users.some((u) => u.id === bot)).toBe(true);
   });
 
@@ -857,9 +881,29 @@ describe("message.mdx — Reaction endpoints", () => {
     const m = await post(app, general, { content: "react" });
     const u1 = ds.users.findOneBy("username", "developer")!.snowflake;
     const u2 = ds.users.findOneBy("username", "emulate-bot")!.snowflake;
-    ds.reactions.insert({ message_snowflake: m.id as string, channel_snowflake: general, guild_snowflake: ds.channels.findOneBy("name", "general")!.guild_snowflake, user_snowflake: u1, emoji_name: "\u{1F44D}", emoji_snowflake: null, emoji_animated: false });
-    ds.reactions.insert({ message_snowflake: m.id as string, channel_snowflake: general, guild_snowflake: ds.channels.findOneBy("name", "general")!.guild_snowflake, user_snowflake: u2, emoji_name: "\u{1F44D}", emoji_snowflake: null, emoji_animated: false });
-    const users = (await (await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}?limit=1`), { headers: botHeaders() })).json()) as Array<Json>;
+    ds.reactions.insert({
+      message_snowflake: m.id as string,
+      channel_snowflake: general,
+      guild_snowflake: ds.channels.findOneBy("name", "general")!.guild_snowflake,
+      user_snowflake: u1,
+      emoji_name: "\u{1F44D}",
+      emoji_snowflake: null,
+      emoji_animated: false,
+    });
+    ds.reactions.insert({
+      message_snowflake: m.id as string,
+      channel_snowflake: general,
+      guild_snowflake: ds.channels.findOneBy("name", "general")!.guild_snowflake,
+      user_snowflake: u2,
+      emoji_name: "\u{1F44D}",
+      emoji_snowflake: null,
+      emoji_animated: false,
+    });
+    const users = (await (
+      await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}?limit=1`), {
+        headers: botHeaders(),
+      })
+    ).json()) as Array<Json>;
     expect(users).toHaveLength(1);
   });
 
@@ -870,11 +914,65 @@ describe("message.mdx — Reaction endpoints", () => {
     const m = await post(app, general, { content: "react" });
     const low = "100000000000000001";
     const high = "100000000000000002";
-    ds.users.insert({ snowflake: low, username: "rlow", discriminator: "0", global_name: null, avatar: null, bot: false, system: false, mfa_enabled: false, banner: null, accent_color: null, locale: "en-US", verified: false, email: null, flags: 0, premium_type: 0, public_flags: 0 } as never);
-    ds.users.insert({ snowflake: high, username: "rhigh", discriminator: "0", global_name: null, avatar: null, bot: false, system: false, mfa_enabled: false, banner: null, accent_color: null, locale: "en-US", verified: false, email: null, flags: 0, premium_type: 0, public_flags: 0 } as never);
-    ds.reactions.insert({ message_snowflake: m.id as string, channel_snowflake: general, guild_snowflake: guildSnowflake, user_snowflake: low, emoji_name: "\u{1F44D}", emoji_snowflake: null, emoji_animated: false });
-    ds.reactions.insert({ message_snowflake: m.id as string, channel_snowflake: general, guild_snowflake: guildSnowflake, user_snowflake: high, emoji_name: "\u{1F44D}", emoji_snowflake: null, emoji_animated: false });
-    const users = (await (await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}?after=${low}`), { headers: botHeaders() })).json()) as Array<Json>;
+    ds.users.insert({
+      snowflake: low,
+      username: "rlow",
+      discriminator: "0",
+      global_name: null,
+      avatar: null,
+      bot: false,
+      system: false,
+      mfa_enabled: false,
+      banner: null,
+      accent_color: null,
+      locale: "en-US",
+      verified: false,
+      email: null,
+      flags: 0,
+      premium_type: 0,
+      public_flags: 0,
+    } as never);
+    ds.users.insert({
+      snowflake: high,
+      username: "rhigh",
+      discriminator: "0",
+      global_name: null,
+      avatar: null,
+      bot: false,
+      system: false,
+      mfa_enabled: false,
+      banner: null,
+      accent_color: null,
+      locale: "en-US",
+      verified: false,
+      email: null,
+      flags: 0,
+      premium_type: 0,
+      public_flags: 0,
+    } as never);
+    ds.reactions.insert({
+      message_snowflake: m.id as string,
+      channel_snowflake: general,
+      guild_snowflake: guildSnowflake,
+      user_snowflake: low,
+      emoji_name: "\u{1F44D}",
+      emoji_snowflake: null,
+      emoji_animated: false,
+    });
+    ds.reactions.insert({
+      message_snowflake: m.id as string,
+      channel_snowflake: general,
+      guild_snowflake: guildSnowflake,
+      user_snowflake: high,
+      emoji_name: "\u{1F44D}",
+      emoji_snowflake: null,
+      emoji_animated: false,
+    });
+    const users = (await (
+      await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}?after=${low}`), {
+        headers: botHeaders(),
+      })
+    ).json()) as Array<Json>;
     expect(users.map((u) => u.id)).toEqual([high]);
   });
 
@@ -885,11 +983,37 @@ describe("message.mdx — Reaction endpoints", () => {
     const m = await post(app, general, { content: "react" });
     const normalUser = ds.users.findOneBy("username", "developer")!.snowflake;
     const burstUser = ds.users.findOneBy("username", "emulate-bot")!.snowflake;
-    ds.reactions.insert({ message_snowflake: m.id as string, channel_snowflake: general, guild_snowflake: guildSnowflake, user_snowflake: normalUser, emoji_name: "\u{1F44D}", emoji_snowflake: null, emoji_animated: false, burst: false });
-    ds.reactions.insert({ message_snowflake: m.id as string, channel_snowflake: general, guild_snowflake: guildSnowflake, user_snowflake: burstUser, emoji_name: "\u{1F44D}", emoji_snowflake: null, emoji_animated: false, burst: true });
-    const burst = (await (await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}?type=1`), { headers: botHeaders() })).json()) as Array<Json>;
+    ds.reactions.insert({
+      message_snowflake: m.id as string,
+      channel_snowflake: general,
+      guild_snowflake: guildSnowflake,
+      user_snowflake: normalUser,
+      emoji_name: "\u{1F44D}",
+      emoji_snowflake: null,
+      emoji_animated: false,
+      burst: false,
+    });
+    ds.reactions.insert({
+      message_snowflake: m.id as string,
+      channel_snowflake: general,
+      guild_snowflake: guildSnowflake,
+      user_snowflake: burstUser,
+      emoji_name: "\u{1F44D}",
+      emoji_snowflake: null,
+      emoji_animated: false,
+      burst: true,
+    });
+    const burst = (await (
+      await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}?type=1`), {
+        headers: botHeaders(),
+      })
+    ).json()) as Array<Json>;
     expect(burst.map((u) => u.id)).toEqual([burstUser]);
-    const normal = (await (await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}?type=0`), { headers: botHeaders() })).json()) as Array<Json>;
+    const normal = (await (
+      await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}?type=0`), {
+        headers: botHeaders(),
+      })
+    ).json()) as Array<Json>;
     expect(normal.map((u) => u.id)).toEqual([normalUser]);
   });
 
@@ -898,8 +1022,19 @@ describe("message.mdx — Reaction endpoints", () => {
     const { ds, general, bot } = ctx(store);
     const guildSnowflake = ds.channels.findOneBy("name", "general")!.guild_snowflake;
     const m = await post(app, general, { content: "react" });
-    ds.reactions.insert({ message_snowflake: m.id as string, channel_snowflake: general, guild_snowflake: guildSnowflake, user_snowflake: bot, emoji_name: "\u{1F44D}", emoji_snowflake: null, emoji_animated: false, burst: true });
-    const fetched = (await (await app.request(api(`/channels/${general}/messages/${m.id}`), { headers: botHeaders() })).json()) as { reactions: Array<{ count_details: { burst: number; normal: number }; me_burst: boolean }> };
+    ds.reactions.insert({
+      message_snowflake: m.id as string,
+      channel_snowflake: general,
+      guild_snowflake: guildSnowflake,
+      user_snowflake: bot,
+      emoji_name: "\u{1F44D}",
+      emoji_snowflake: null,
+      emoji_animated: false,
+      burst: true,
+    });
+    const fetched = (await (
+      await app.request(api(`/channels/${general}/messages/${m.id}`), { headers: botHeaders() })
+    ).json()) as { reactions: Array<{ count_details: { burst: number; normal: number }; me_burst: boolean }> };
     expect(fetched.reactions[0].count_details.burst).toBe(1);
     expect(fetched.reactions[0].me_burst).toBe(true);
   });
@@ -914,7 +1049,9 @@ describe("message.mdx — Reaction endpoints", () => {
       method: "PUT",
       headers: botHeaders(),
     });
-    const fetched = (await (await app.request(api(`/channels/${general}/messages/${m.id}`), { headers: botHeaders() })).json()) as { reactions: Array<{ emoji: { id: string; name: string; animated?: boolean } }> };
+    const fetched = (await (
+      await app.request(api(`/channels/${general}/messages/${m.id}`), { headers: botHeaders() })
+    ).json()) as { reactions: Array<{ emoji: { id: string; name: string; animated?: boolean } }> };
     expect(fetched.reactions[0].emoji.id).toBe(emoji.snowflake);
     expect(fetched.reactions[0].emoji.animated).toBe(true);
   });
@@ -923,10 +1060,18 @@ describe("message.mdx — Reaction endpoints", () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
     const m = await post(app, general, { content: "react" });
-    await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}/@me`), { method: "PUT", headers: botHeaders() });
-    const del = await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}/@me`), { method: "DELETE", headers: botHeaders() });
+    await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}/@me`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
+    const del = await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}/@me`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(del.status).toBe(204);
-    const users = (await (await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}`), { headers: botHeaders() })).json()) as Array<Json>;
+    const users = (await (
+      await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}`), { headers: botHeaders() })
+    ).json()) as Array<Json>;
     expect(users).toHaveLength(0);
   });
 
@@ -934,8 +1079,14 @@ describe("message.mdx — Reaction endpoints", () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
     const m = await post(app, general, { content: "react" });
-    await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}/@me`), { method: "PUT", headers: botHeaders() });
-    const res = await app.request(api(`/channels/${general}/messages/${m.id}/reactions`), { method: "DELETE", headers: botHeaders() });
+    await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}/@me`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
+    const res = await app.request(api(`/channels/${general}/messages/${m.id}/reactions`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(204);
     const ds = getDiscordStore(store);
     expect(ds.reactions.findBy("message_snowflake", m.id as string)).toHaveLength(0);
@@ -946,11 +1097,22 @@ describe("message.mdx — Reaction endpoints", () => {
     const { general } = ctx(store);
     const m = await post(app, general, { content: "react" });
     const heart = encodeURIComponent("❤"); // ❤
-    await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}/@me`), { method: "PUT", headers: botHeaders() });
-    await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${heart}/@me`), { method: "PUT", headers: botHeaders() });
-    const res = await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}`), { method: "DELETE", headers: botHeaders() });
+    await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}/@me`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
+    await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${heart}/@me`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
+    const res = await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(204);
-    const remaining = (await (await app.request(api(`/channels/${general}/messages/${m.id}`), { headers: botHeaders() })).json()) as { reactions: Array<{ emoji: { name: string } }> };
+    const remaining = (await (
+      await app.request(api(`/channels/${general}/messages/${m.id}`), { headers: botHeaders() })
+    ).json()) as { reactions: Array<{ emoji: { name: string } }> };
     expect(remaining.reactions).toHaveLength(1);
     expect(remaining.reactions[0].emoji.name).toBe("❤");
   });
@@ -976,9 +1138,20 @@ describe("message.mdx — Reaction endpoints", () => {
     const m = await post(app, general, { content: "react" });
     // Pre-seed 20 distinct emoji reactions from other users.
     for (let i = 0; i < 20; i++) {
-      ds.reactions.insert({ message_snowflake: m.id as string, channel_snowflake: general, guild_snowflake: guildSnowflake, user_snowflake: bot, emoji_name: `e${i}`, emoji_snowflake: `7${i.toString().padStart(17, "0")}`, emoji_animated: false });
+      ds.reactions.insert({
+        message_snowflake: m.id as string,
+        channel_snowflake: general,
+        guild_snowflake: guildSnowflake,
+        user_snowflake: bot,
+        emoji_name: `e${i}`,
+        emoji_snowflake: `7${i.toString().padStart(17, "0")}`,
+        emoji_animated: false,
+      });
     }
-    const res = await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}/@me`), { method: "PUT", headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${THUMBS}/@me`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(400);
     expect((await json<{ code: number }>(res)).code).toBe(30010);
   });
@@ -989,13 +1162,24 @@ describe("message.mdx — Reaction endpoints", () => {
     const guildSnowflake = ds.channels.findOneBy("name", "general")!.guild_snowflake;
     const m = await post(app, general, { content: "react" });
     for (let i = 0; i < 20; i++) {
-      ds.reactions.insert({ message_snowflake: m.id as string, channel_snowflake: general, guild_snowflake: guildSnowflake, user_snowflake: bot, emoji_name: `e${i}`, emoji_snowflake: `7${i.toString().padStart(17, "0")}`, emoji_animated: false });
+      ds.reactions.insert({
+        message_snowflake: m.id as string,
+        channel_snowflake: general,
+        guild_snowflake: guildSnowflake,
+        user_snowflake: bot,
+        emoji_name: `e${i}`,
+        emoji_snowflake: `7${i.toString().padStart(17, "0")}`,
+        emoji_animated: false,
+      });
     }
     // Reacting again with an existing emoji (e0) must not be blocked by the cap.
-    const res = await app.request(api(`/channels/${general}/messages/${m.id}/reactions/${encodeURIComponent("e0:700000000000000000")}/@me`), {
-      method: "PUT",
-      headers: botHeaders(),
-    });
+    const res = await app.request(
+      api(`/channels/${general}/messages/${m.id}/reactions/${encodeURIComponent("e0:700000000000000000")}/@me`),
+      {
+        method: "PUT",
+        headers: botHeaders(),
+      },
+    );
     expect(res.status).toBe(204);
   });
 });

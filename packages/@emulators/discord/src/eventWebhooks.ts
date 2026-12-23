@@ -214,7 +214,14 @@ export function eventWebhookRoutes(ctx: DiscordRouteContext): void {
       return c.json({ delivered: false });
     }
 
-    await dispatchEventWebhook(store, appRecord.snowflake, appRecord.private_key, eventType, body.data ?? null, body.timestamp);
+    await dispatchEventWebhook(
+      store,
+      appRecord.snowflake,
+      appRecord.private_key,
+      eventType,
+      body.data ?? null,
+      body.timestamp,
+    );
     return c.json({ delivered: true });
   });
 }

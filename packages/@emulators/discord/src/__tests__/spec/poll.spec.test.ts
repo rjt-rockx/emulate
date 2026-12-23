@@ -25,7 +25,11 @@ function ctx(store: ReturnType<typeof createDiscordTestApp>["store"]) {
   };
 }
 
-async function postPoll(app: ReturnType<typeof createDiscordTestApp>["app"], channel: string, poll: unknown): Promise<Response> {
+async function postPoll(
+  app: ReturnType<typeof createDiscordTestApp>["app"],
+  channel: string,
+  poll: unknown,
+): Promise<Response> {
   return app.request(api(`/channels/${channel}/messages`), {
     method: "POST",
     headers: botHeaders(),
@@ -41,7 +45,13 @@ const BASIC_POLL = {
   ],
 };
 
-async function vote(app: ReturnType<typeof createDiscordTestApp>["app"], messageId: string, answerId: number, user: string, remove = false): Promise<void> {
+async function vote(
+  app: ReturnType<typeof createDiscordTestApp>["app"],
+  messageId: string,
+  answerId: number,
+  user: string,
+  remove = false,
+): Promise<void> {
   await app.request(`${TEST_BASE_URL}/__emulate/poll-vote`, {
     method: "POST",
     headers: botHeaders(),
@@ -59,7 +69,7 @@ describe("poll.mdx — Poll object structure", () => {
     const poll = msg.poll;
     expect((poll.question as Json).text).toBe("Best language?");
     expect(Array.isArray(poll.answers)).toBe(true);
-    expect((poll.answers as Array<Json>)).toHaveLength(2);
+    expect(poll.answers as Array<Json>).toHaveLength(2);
     expect("expiry" in poll).toBe(true);
     expect(poll.allow_multiselect).toBe(false); // default
     expect(poll.layout_type).toBe(1); // DEFAULT
@@ -100,7 +110,9 @@ describe("poll.mdx — Poll object structure", () => {
     const { general, developer } = ctx(store);
     const msg = (await (await postPoll(app, general, BASIC_POLL)).json()) as { id: string };
     await vote(app, msg.id, 1, developer);
-    const fetched = (await (await app.request(api(`/channels/${general}/messages/${msg.id}`), { headers: botHeaders() })).json()) as {
+    const fetched = (await (
+      await app.request(api(`/channels/${general}/messages/${msg.id}`), { headers: botHeaders() })
+    ).json()) as {
       poll: { results: { answer_counts: Array<{ id: number; count: number; me_voted: boolean }> } };
     };
     const entry = fetched.poll.results.answer_counts.find((a) => a.id === 1)!;
@@ -115,7 +127,9 @@ describe("poll.mdx — Poll Create Request", () => {
   it("duration is converted to an expiry timestamp", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
-    const msg = (await (await postPoll(app, general, { ...BASIC_POLL, duration: 24 })).json()) as { poll: { expiry: string } };
+    const msg = (await (await postPoll(app, general, { ...BASIC_POLL, duration: 24 })).json()) as {
+      poll: { expiry: string };
+    };
     expect(msg.poll.expiry).toBeTruthy();
     expect(new Date(msg.poll.expiry).getTime()).toBeGreaterThan(Date.now());
   });
@@ -135,7 +149,9 @@ describe("poll.mdx — Poll Create Request", () => {
   it("allow_multiselect defaults to false but is honored when set true", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
-    const msg = (await (await postPoll(app, general, { ...BASIC_POLL, allow_multiselect: true })).json()) as { poll: { allow_multiselect: boolean } };
+    const msg = (await (await postPoll(app, general, { ...BASIC_POLL, allow_multiselect: true })).json()) as {
+      poll: { allow_multiselect: boolean };
+    };
     expect(msg.poll.allow_multiselect).toBe(true);
   });
 
@@ -151,7 +167,10 @@ describe("poll.mdx — Poll Create Request", () => {
   it("rejects a question text longer than 300 characters -> 50035", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
-    const res = await postPoll(app, general, { question: { text: "x".repeat(301) }, answers: [{ answer_id: 1, poll_media: { text: "y" } }] });
+    const res = await postPoll(app, general, {
+      question: { text: "x".repeat(301) },
+      answers: [{ answer_id: 1, poll_media: { text: "y" } }],
+    });
     expect(res.status).toBe(400);
     expect((await json<{ code: number }>(res)).code).toBe(50035);
   });
@@ -159,7 +178,10 @@ describe("poll.mdx — Poll Create Request", () => {
   it("rejects an answer text longer than 55 characters -> 50035", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
-    const res = await postPoll(app, general, { question: { text: "Q?" }, answers: [{ answer_id: 1, poll_media: { text: "z".repeat(56) } }] });
+    const res = await postPoll(app, general, {
+      question: { text: "Q?" },
+      answers: [{ answer_id: 1, poll_media: { text: "z".repeat(56) } }],
+    });
     expect(res.status).toBe(400);
     expect((await json<{ code: number }>(res)).code).toBe(50035);
   });
@@ -167,7 +189,10 @@ describe("poll.mdx — Poll Create Request", () => {
   it("accepts a poll at the boundary (10 answers, 300-char question, 55-char answer)", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
-    const answers = Array.from({ length: 10 }, (_, i) => ({ answer_id: i + 1, poll_media: { text: i === 0 ? "z".repeat(55) : `a${i}` } }));
+    const answers = Array.from({ length: 10 }, (_, i) => ({
+      answer_id: i + 1,
+      poll_media: { text: i === 0 ? "z".repeat(55) : `a${i}` },
+    }));
     const res = await postPoll(app, general, { question: { text: "x".repeat(300) }, answers });
     expect(res.status).toBe(200);
   });
@@ -194,10 +219,14 @@ describe("poll.mdx — voting semantics", () => {
   it("allow_multiselect:false clears a voter's other-answer votes on a new vote", async () => {
     const { app, store } = createDiscordTestApp();
     const { general, developer } = ctx(store);
-    const msg = (await (await postPoll(app, general, { ...BASIC_POLL, allow_multiselect: false })).json()) as { id: string };
+    const msg = (await (await postPoll(app, general, { ...BASIC_POLL, allow_multiselect: false })).json()) as {
+      id: string;
+    };
     await vote(app, msg.id, 1, developer);
     await vote(app, msg.id, 2, developer);
-    const fetched = (await (await app.request(api(`/channels/${general}/messages/${msg.id}`), { headers: botHeaders() })).json()) as {
+    const fetched = (await (
+      await app.request(api(`/channels/${general}/messages/${msg.id}`), { headers: botHeaders() })
+    ).json()) as {
       poll: { results: { answer_counts: Array<{ id: number; count: number }> } };
     };
     const counts = fetched.poll.results.answer_counts;
@@ -209,10 +238,14 @@ describe("poll.mdx — voting semantics", () => {
   it("allow_multiselect:true keeps votes on multiple answers", async () => {
     const { app, store } = createDiscordTestApp();
     const { general, developer } = ctx(store);
-    const msg = (await (await postPoll(app, general, { ...BASIC_POLL, allow_multiselect: true })).json()) as { id: string };
+    const msg = (await (await postPoll(app, general, { ...BASIC_POLL, allow_multiselect: true })).json()) as {
+      id: string;
+    };
     await vote(app, msg.id, 1, developer);
     await vote(app, msg.id, 2, developer);
-    const fetched = (await (await app.request(api(`/channels/${general}/messages/${msg.id}`), { headers: botHeaders() })).json()) as {
+    const fetched = (await (
+      await app.request(api(`/channels/${general}/messages/${msg.id}`), { headers: botHeaders() })
+    ).json()) as {
       poll: { results: { answer_counts: Array<{ id: number; count: number }> } };
     };
     const counts = fetched.poll.results.answer_counts;
@@ -244,7 +277,9 @@ describe("poll.mdx — Get Answer Voters", () => {
     const u2 = ds.users.findOneBy("username", "emulate-bot")!.snowflake;
     await vote(app, msg.id, 1, u1);
     await vote(app, msg.id, 1, u2);
-    const res = await app.request(api(`/channels/${general}/polls/${msg.id}/answers/1?limit=1`), { headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general}/polls/${msg.id}/answers/1?limit=1`), {
+      headers: botHeaders(),
+    });
     const body = await json<{ users: Array<Json> }>(res);
     expect(body.users).toHaveLength(1);
   });
@@ -255,11 +290,47 @@ describe("poll.mdx — Get Answer Voters", () => {
     const msg = (await (await postPoll(app, general, BASIC_POLL)).json()) as { id: string };
     const low = "100000000000000001";
     const high = "100000000000000002";
-    ds.users.insert({ snowflake: low, username: "vlow", discriminator: "0", global_name: null, avatar: null, bot: false, system: false, mfa_enabled: false, banner: null, accent_color: null, locale: "en-US", verified: false, email: null, flags: 0, premium_type: 0, public_flags: 0 } as never);
-    ds.users.insert({ snowflake: high, username: "vhigh", discriminator: "0", global_name: null, avatar: null, bot: false, system: false, mfa_enabled: false, banner: null, accent_color: null, locale: "en-US", verified: false, email: null, flags: 0, premium_type: 0, public_flags: 0 } as never);
+    ds.users.insert({
+      snowflake: low,
+      username: "vlow",
+      discriminator: "0",
+      global_name: null,
+      avatar: null,
+      bot: false,
+      system: false,
+      mfa_enabled: false,
+      banner: null,
+      accent_color: null,
+      locale: "en-US",
+      verified: false,
+      email: null,
+      flags: 0,
+      premium_type: 0,
+      public_flags: 0,
+    } as never);
+    ds.users.insert({
+      snowflake: high,
+      username: "vhigh",
+      discriminator: "0",
+      global_name: null,
+      avatar: null,
+      bot: false,
+      system: false,
+      mfa_enabled: false,
+      banner: null,
+      accent_color: null,
+      locale: "en-US",
+      verified: false,
+      email: null,
+      flags: 0,
+      premium_type: 0,
+      public_flags: 0,
+    } as never);
     await vote(app, msg.id, 1, low);
     await vote(app, msg.id, 1, high);
-    const res = await app.request(api(`/channels/${general}/polls/${msg.id}/answers/1?after=${low}`), { headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general}/polls/${msg.id}/answers/1?after=${low}`), {
+      headers: botHeaders(),
+    });
     const body = await json<{ users: Array<Json> }>(res);
     expect(body.users.map((u) => u.id)).toEqual([high]);
   });
@@ -267,7 +338,9 @@ describe("poll.mdx — Get Answer Voters", () => {
   it("Get Answer Voters for an unknown message returns 404", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
-    const res = await app.request(api(`/channels/${general}/polls/999999999999999999/answers/1`), { headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general}/polls/999999999999999999/answers/1`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(404);
   });
 });
@@ -279,7 +352,10 @@ describe("poll.mdx — End Poll", () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
     const msg = (await (await postPoll(app, general, BASIC_POLL)).json()) as { id: string };
-    const res = await app.request(api(`/channels/${general}/polls/${msg.id}/expire`), { method: "POST", headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general}/polls/${msg.id}/expire`), {
+      method: "POST",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     const finalized = await json<{ id: string; poll: { results: { is_finalized: boolean } } }>(res);
     expect(finalized.id).toBe(msg.id);
@@ -289,7 +365,10 @@ describe("poll.mdx — End Poll", () => {
   it("End Poll for an unknown poll message returns 404", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ctx(store);
-    const res = await app.request(api(`/channels/${general}/polls/999999999999999999/expire`), { method: "POST", headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general}/polls/999999999999999999/expire`), {
+      method: "POST",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(404);
   });
 
@@ -331,7 +410,9 @@ describe("poll.mdx — Get Answer Voters parameter validation", () => {
     await vote(app, msg.id, 1, developer);
     await vote(app, msg.id, 1, ds.users.findOneBy("username", "emulate-bot")!.snowflake);
     // limit=0 must return exactly 1 user (clamped to min 1), not all voters.
-    const res = await app.request(api(`/channels/${general}/polls/${msg.id}/answers/1?limit=0`), { headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general}/polls/${msg.id}/answers/1?limit=0`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     const body = await json<{ users: Array<unknown> }>(res);
     // With clamping to 1, we get exactly 1 result (not the full list, not 0 or negative-sliced).
@@ -345,7 +426,9 @@ describe("poll.mdx — Get Answer Voters parameter validation", () => {
     await vote(app, msg.id, 1, developer);
     await vote(app, msg.id, 1, ds.users.findOneBy("username", "emulate-bot")!.snowflake);
     // limit=-5 must not produce a bizarre slice; it is clamped to 1.
-    const res = await app.request(api(`/channels/${general}/polls/${msg.id}/answers/1?limit=-5`), { headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general}/polls/${msg.id}/answers/1?limit=-5`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     const body = await json<{ users: Array<unknown> }>(res);
     expect(body.users).toHaveLength(1);
@@ -358,7 +441,9 @@ describe("poll.mdx — Get Answer Voters parameter validation", () => {
     const msg = (await (await postPoll(app, general, BASIC_POLL)).json()) as { id: string };
     // Use the 'random' channel id in the URL — mismatch should 404.
     const randomChannel = ds.channels.findOneBy("name", "random")!.snowflake;
-    const res = await app.request(api(`/channels/${randomChannel}/polls/${msg.id}/answers/1`), { headers: botHeaders() });
+    const res = await app.request(api(`/channels/${randomChannel}/polls/${msg.id}/answers/1`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(404);
   });
 });

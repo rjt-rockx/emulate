@@ -150,7 +150,7 @@ describe("application.mdx — Application Object (Get Current Application)", () 
     expect(Array.isArray(a.tags)).toBe(true);
   });
 
-  it("emits integration_types_config defaulting to {\"0\":{}} (GUILD_INSTALL)", async () => {
+  it('emits integration_types_config defaulting to {"0":{}} (GUILD_INSTALL)', async () => {
     const { app } = createDiscordTestApp();
     const a = await getApp(app);
     const cfg = a.integration_types_config as Record<string, unknown>;

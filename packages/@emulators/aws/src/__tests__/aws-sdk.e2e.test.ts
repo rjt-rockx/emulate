@@ -1,6 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { serve } from "@emulators/core";
-import type { AddressInfo } from "node:net";
 import {
   S3Client,
   ListBucketsCommand,
@@ -11,56 +9,43 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   CopyObjectCommand,
   ListObjectsV2Command,
 } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
-import { createTestApp } from "./helpers.js";
-
-type EmulatorHandle = { url: string; close: () => Promise<void> };
-
-async function startEmulator(): Promise<EmulatorHandle> {
-  const override = process.env.AWS_EMULATOR_E2E_URL;
-  if (override) {
-    return { url: override, close: async () => {} };
-  }
-
-  const { app } = createTestApp();
-  const server = serve({ fetch: app.fetch, port: 0 });
-  await new Promise<void>((resolve, reject) => {
-    server.once("listening", () => resolve());
-    server.once("error", reject);
-  });
-  const { port } = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${port}`,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      }),
-  };
-}
+import { startAwsTarget, type AwsTarget } from "./helpers.js";
 
 async function streamToString(stream: unknown): Promise<string> {
+  return (await streamToBuffer(stream)).toString();
+}
+
+async function streamToBuffer(stream: unknown): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of stream as AsyncIterable<Uint8Array>) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
-  return Buffer.concat(chunks).toString();
+  return Buffer.concat(chunks);
 }
 
 describe("AWS plugin - real @aws-sdk/client-s3 E2E", () => {
-  let emulator: EmulatorHandle;
+  let emulator: AwsTarget;
   let s3: S3Client;
 
   beforeAll(async () => {
-    emulator = await startEmulator();
+    emulator = await startAwsTarget();
     s3 = new S3Client({
-      endpoint: emulator.url,
+      endpoint: emulator.endpoint("s3"),
       region: "us-east-1",
       forcePathStyle: true,
       credentials: { accessKeyId: "AKIA", secretAccessKey: "secret" },
     });
+    if (emulator.external) {
+      // External targets may lack emulate's seed; create the default bucket the suite relies on.
+      await s3.send(new CreateBucketCommand({ Bucket: "emulate-default" })).catch((error: { name?: string }) => {
+        if (error.name !== "BucketAlreadyOwnedByYou") throw error;
+      });
+    }
   });
 
   afterAll(async () => {
@@ -107,6 +92,22 @@ describe("AWS plugin - real @aws-sdk/client-s3 E2E", () => {
     expect(head.LastModified).toBeInstanceOf(Date);
   });
 
+  it("PutObject / GetObject preserves arbitrary binary bytes", async () => {
+    const body = Buffer.from([0x00, 0x01, 0x02, 0x7f, 0x80, 0xfe, 0xff]);
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: "emulate-default",
+        Key: "e2e/binary.bin",
+        Body: body,
+        ContentType: "application/octet-stream",
+      }),
+    );
+
+    const get = await s3.send(new GetObjectCommand({ Bucket: "emulate-default", Key: "e2e/binary.bin" }));
+    expect(get.ContentLength).toBe(body.byteLength);
+    expect(await streamToBuffer(get.Body)).toEqual(body);
+  });
+
   it("CopyObject preserves body and returns a parseable response", async () => {
     await s3.send(
       new PutObjectCommand({
@@ -145,28 +146,33 @@ describe("AWS plugin - real @aws-sdk/client-s3 E2E", () => {
     ).rejects.toMatchObject({ name: "NoSuchKey" });
   });
 
-  it("ListObjectsV2 paginates with MaxKeys and ContinuationToken", async () => {
-    await s3.send(new CreateBucketCommand({ Bucket: "sdk-e2e-pages" }));
+  async function seedPageObjects(Bucket: string): Promise<void> {
+    await s3.send(new CreateBucketCommand({ Bucket }));
     await Promise.all(
       Array.from({ length: 5 }, (_, i) =>
         s3.send(
           new PutObjectCommand({
-            Bucket: "sdk-e2e-pages",
+            Bucket,
             Key: `page-${String(i).padStart(2, "0")}.txt`,
             Body: String(i),
           }),
         ),
       ),
     );
+  }
 
-    const page1 = await s3.send(new ListObjectsV2Command({ Bucket: "sdk-e2e-pages", MaxKeys: 2 }));
+  it("ListObjectsV2 paginates with MaxKeys and ContinuationToken", async () => {
+    const Bucket = "sdk-e2e-pages";
+    await seedPageObjects(Bucket);
+
+    const page1 = await s3.send(new ListObjectsV2Command({ Bucket, MaxKeys: 2 }));
     expect(page1.IsTruncated).toBe(true);
     expect(page1.Contents).toHaveLength(2);
     expect(page1.NextContinuationToken).toBeTruthy();
 
     const page2 = await s3.send(
       new ListObjectsV2Command({
-        Bucket: "sdk-e2e-pages",
+        Bucket,
         MaxKeys: 2,
         ContinuationToken: page1.NextContinuationToken,
       }),
@@ -175,7 +181,7 @@ describe("AWS plugin - real @aws-sdk/client-s3 E2E", () => {
 
     const page3 = await s3.send(
       new ListObjectsV2Command({
-        Bucket: "sdk-e2e-pages",
+        Bucket,
         MaxKeys: 2,
         ContinuationToken: page2.NextContinuationToken,
       }),
@@ -185,9 +191,12 @@ describe("AWS plugin - real @aws-sdk/client-s3 E2E", () => {
   });
 
   it("ListObjectsV2 honors StartAfter", async () => {
+    const Bucket = "sdk-e2e-start-after";
+    await seedPageObjects(Bucket);
+
     const res = await s3.send(
       new ListObjectsV2Command({
-        Bucket: "sdk-e2e-pages",
+        Bucket,
         Prefix: "page-",
         StartAfter: "page-02.txt",
       }),
@@ -198,6 +207,85 @@ describe("AWS plugin - real @aws-sdk/client-s3 E2E", () => {
     expect(keys).not.toContain("page-02.txt");
     expect(keys).toContain("page-03.txt");
     expect(keys).toContain("page-04.txt");
+  });
+
+  it("PutObject honors IfNoneMatch and IfMatch", async () => {
+    const Bucket = "emulate-default";
+    const Key = "e2e/conditional.txt";
+    await s3.send(new DeleteObjectCommand({ Bucket, Key }));
+    const created = await s3.send(new PutObjectCommand({ Bucket, Key, Body: "one", IfNoneMatch: "*" }));
+    await expect(s3.send(new PutObjectCommand({ Bucket, Key, Body: "two", IfNoneMatch: "*" }))).rejects.toMatchObject({
+      $metadata: { httpStatusCode: 412 },
+    });
+    const swapped = await s3.send(new PutObjectCommand({ Bucket, Key, Body: "two", IfMatch: created.ETag }));
+    await expect(
+      s3.send(new PutObjectCommand({ Bucket, Key, Body: "stale", IfMatch: created.ETag })),
+    ).rejects.toMatchObject({ $metadata: { httpStatusCode: 412 } });
+    const got = await s3.send(new GetObjectCommand({ Bucket, Key }));
+    expect(got.ETag).toBe(swapped.ETag);
+    expect(await streamToString(got.Body)).toBe("two");
+  });
+
+  it("GetObject and HeadObject honor conditions and ranges", async () => {
+    const Bucket = "emulate-default";
+    const Key = "e2e/read.txt";
+    const { ETag } = await s3.send(new PutObjectCommand({ Bucket, Key, Body: "abcdefghij" }));
+
+    await expect(s3.send(new GetObjectCommand({ Bucket, Key, IfNoneMatch: ETag }))).rejects.toMatchObject({
+      $metadata: { httpStatusCode: 304 },
+    });
+    await expect(s3.send(new HeadObjectCommand({ Bucket, Key, IfMatch: '"0"' }))).rejects.toMatchObject({
+      $metadata: { httpStatusCode: 412 },
+    });
+
+    const ranged = await s3.send(new GetObjectCommand({ Bucket, Key, Range: "bytes=2-4", IfMatch: ETag }));
+    expect(ranged.$metadata.httpStatusCode).toBe(206);
+    expect(ranged.ContentRange).toBe("bytes 2-4/10");
+    expect(await streamToString(ranged.Body)).toBe("cde");
+  });
+
+  it("CopyObject honors source conditions", async () => {
+    const Bucket = "emulate-default";
+    const { ETag } = await s3.send(new PutObjectCommand({ Bucket, Key: "e2e/space source.txt", Body: "copy me" }));
+    await expect(
+      s3.send(
+        new CopyObjectCommand({
+          Bucket,
+          Key: "e2e/copy-dst.txt",
+          CopySource: `${Bucket}/${encodeURIComponent("e2e/space source.txt")}`,
+          CopySourceIfNoneMatch: ETag,
+        }),
+      ),
+    ).rejects.toMatchObject({ $metadata: { httpStatusCode: 412 } });
+    await s3.send(
+      new CopyObjectCommand({
+        Bucket,
+        Key: "e2e/copy-dst.txt",
+        CopySource: `${Bucket}/${encodeURIComponent("e2e/space source.txt")}`,
+        CopySourceIfMatch: ETag,
+      }),
+    );
+    const got = await s3.send(new GetObjectCommand({ Bucket, Key: "e2e/copy-dst.txt" }));
+    expect(await streamToString(got.Body)).toBe("copy me");
+  });
+
+  it("DeleteObjects deletes only objects whose ETag matches", async () => {
+    const Bucket = "emulate-default";
+    const { ETag } = await s3.send(new PutObjectCommand({ Bucket, Key: "e2e/del-a", Body: "a" }));
+    await s3.send(new PutObjectCommand({ Bucket, Key: "e2e/del-b", Body: "b" }));
+    const res = await s3.send(
+      new DeleteObjectsCommand({
+        Bucket,
+        Delete: {
+          Objects: [
+            { Key: "e2e/del-a", ETag },
+            { Key: "e2e/del-b", ETag: '"00000000000000000000000000000000"' },
+          ],
+        },
+      }),
+    );
+    expect((res.Deleted ?? []).map((d) => d.Key)).toEqual(["e2e/del-a"]);
+    expect(res.Errors?.[0]).toMatchObject({ Key: "e2e/del-b", Code: "PreconditionFailed" });
   });
 
   it("createPresignedPost uploads a file", async () => {

@@ -128,7 +128,12 @@ export function monetizationRoutes(ctx: DiscordRouteContext): void {
     const excludeDeleted = parseBool(c.req.query("exclude_deleted"), true);
 
     const skuIdSet = skuIdsParam
-      ? new Set(skuIdsParam.split(",").map((s) => s.trim()).filter(Boolean))
+      ? new Set(
+          skuIdsParam
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+        )
       : null;
 
     const now = new Date().toISOString();

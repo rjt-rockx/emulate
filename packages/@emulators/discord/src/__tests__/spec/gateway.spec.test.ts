@@ -14,7 +14,14 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import WebSocket from "ws";
-import { startDiscordTestEmulator, createDiscordTestApp, api, botHeaders, type RunningDiscordEmulator, json } from "../helpers.js";
+import {
+  startDiscordTestEmulator,
+  createDiscordTestApp,
+  api,
+  botHeaders,
+  type RunningDiscordEmulator,
+  json,
+} from "../helpers.js";
 import { GatewayOpcodes, GatewayCloseCodes } from "../../gateway/opcodes.js";
 import { Intents, PRIVILEGED_INTENTS, hasIntent, intentsAllow } from "../../gateway/intents.js";
 import { getDiscordStore } from "../../store.js";
@@ -178,7 +185,9 @@ describe("gateway spec: connection lifecycle (gateway.mdx Connections)", () => {
     sockets.push(conn.ws);
     await conn.next(); // Hello
 
-    const ready = await identify(conn, Intents.Guilds | Intents.GuildMessages, { properties: { os: "linux", browser: "spec", device: "spec" } });
+    const ready = await identify(conn, Intents.Guilds | Intents.GuildMessages, {
+      properties: { os: "linux", browser: "spec", device: "spec" },
+    });
     // READY is a Dispatch (op 0) with a sequence number and the READY name.
     expect(ready.op).toBe(GatewayOpcodes.Dispatch);
     expect(ready.op).toBe(0);
@@ -257,8 +266,8 @@ describe("gateway spec: connection lifecycle (gateway.mdx Connections)", () => {
     const ready = await identify(conn, Intents.Guilds);
     const guildCreate = await conn.waitFor("GUILD_CREATE");
     // s increases monotonically across dispatches.
-    expect((ready.s ?? 0)).toBeGreaterThan(0);
-    expect((guildCreate.s ?? 0)).toBeGreaterThan(ready.s ?? 0);
+    expect(ready.s ?? 0).toBeGreaterThan(0);
+    expect(guildCreate.s ?? 0).toBeGreaterThan(ready.s ?? 0);
     expect(guildCreate.op).toBe(0);
     expect(typeof guildCreate.t).toBe("string");
   });
@@ -282,7 +291,12 @@ describe("gateway spec: Identify fields (gateway-events.mdx Identify Structure)"
       properties: { os: "linux", browser: "disco", device: "disco" },
       large_threshold: 250,
       shard: [0, 1],
-      presence: { activities: [{ name: "Cards Against Humanity", type: 0 }], status: "dnd", since: 91879201, afk: false },
+      presence: {
+        activities: [{ name: "Cards Against Humanity", type: 0 }],
+        status: "dnd",
+        since: 91879201,
+        afk: false,
+      },
     });
     expect(ready.t).toBe("READY");
   });
@@ -405,7 +419,9 @@ describe("gateway spec: privileged intents and close codes (gateway.mdx Privileg
     sockets.push(conn.ws);
     await conn.next(); // Hello
     const closed = new Promise<number>((resolve) => conn.ws.once("close", (code) => resolve(code)));
-    conn.ws.send(JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: BOT_TOKEN, intents: Intents.GuildMembers } }));
+    conn.ws.send(
+      JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: BOT_TOKEN, intents: Intents.GuildMembers } }),
+    );
     expect(await closed).toBe(GatewayCloseCodes.DisallowedIntents);
     expect(GatewayCloseCodes.DisallowedIntents).toBe(4014);
   });
@@ -418,7 +434,10 @@ describe("gateway spec: privileged intents and close codes (gateway.mdx Privileg
     await conn.next(); // Hello
     const closed = new Promise<number>((resolve) => conn.ws.once("close", (code) => resolve(code)));
     conn.ws.send(
-      JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: BOT_TOKEN, intents: Intents.Guilds | Intents.MessageContent } }),
+      JSON.stringify({
+        op: GatewayOpcodes.Identify,
+        d: { token: BOT_TOKEN, intents: Intents.Guilds | Intents.MessageContent },
+      }),
     );
     expect(await closed).toBe(4014);
   });
@@ -623,7 +642,9 @@ describe("gateway spec: Resume (op 6) -> Resumed / Invalid Session (op 9)", () =
     const conn = await connect(`${emu.gatewayUrl}?v=10&encoding=json`);
     sockets.push(conn.ws);
     await conn.next(); // Hello
-    conn.ws.send(JSON.stringify({ op: GatewayOpcodes.Resume, d: { token: BOT_TOKEN, session_id: "0000000000", seq: 5 } }));
+    conn.ws.send(
+      JSON.stringify({ op: GatewayOpcodes.Resume, d: { token: BOT_TOKEN, session_id: "0000000000", seq: 5 } }),
+    );
     const invalid = await conn.waitForOp(GatewayOpcodes.InvalidSession);
     expect(invalid.op).toBe(9);
     expect(invalid.d).toBe(false);
@@ -690,7 +711,10 @@ describe("gateway spec: Request Guild Members (op 8) -> Guild Members Chunk", ()
     await conn.waitFor("GUILD_CREATE");
 
     conn.ws.send(
-      JSON.stringify({ op: GatewayOpcodes.RequestGuildMembers, d: { guild_id: gid, query: "", limit: 0, nonce: "abc123" } }),
+      JSON.stringify({
+        op: GatewayOpcodes.RequestGuildMembers,
+        d: { guild_id: gid, query: "", limit: 0, nonce: "abc123" },
+      }),
     );
     const chunk = await conn.waitFor("GUILD_MEMBERS_CHUNK");
     expect((chunk.d as { nonce?: string }).nonce).toBe("abc123");
@@ -847,7 +871,15 @@ describe("gateway spec: MESSAGE_CONTENT redaction (gateway.mdx Message Content I
     // and authors the message as a non-bot-session user.
     const token = "developer_msg_token";
     if (!ds.tokens.findOneBy("token", token)) {
-      ds.tokens.insert({ token, type: "bot", user_snowflake: developer.snowflake, application_snowflake: null, scopes: [], expires_at: null, refresh_token: null });
+      ds.tokens.insert({
+        token,
+        type: "bot",
+        user_snowflake: developer.snowflake,
+        application_snowflake: null,
+        scopes: [],
+        expires_at: null,
+        refresh_token: null,
+      });
     }
     await fetch(api(`/channels/${channelId}/messages`, emuRef.baseUrl), {
       method: "POST",

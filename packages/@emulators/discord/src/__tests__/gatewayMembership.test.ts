@@ -12,7 +12,9 @@ interface Frame {
   d?: unknown;
 }
 
-function connect(url: string): Promise<{ ws: WebSocket; frames: Frame[]; waitFor: (t: string, timeout?: number) => Promise<Frame> }> {
+function connect(
+  url: string,
+): Promise<{ ws: WebSocket; frames: Frame[]; waitFor: (t: string, timeout?: number) => Promise<Frame> }> {
   const ws = new WebSocket(url);
   ws.on("error", () => void 0); // swallow late socket errors after the server closes
   const frames: Frame[] = [];
@@ -105,7 +107,12 @@ describe("gateway membership transitions", () => {
 
     const { ws, waitFor } = await connect(`${emu.gatewayUrl}?v=10&encoding=json`);
     sockets.push(ws);
-    ws.send(JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildMembers } }));
+    ws.send(
+      JSON.stringify({
+        op: GatewayOpcodes.Identify,
+        d: { token: "test_bot_token", intents: Intents.Guilds | Intents.GuildMembers },
+      }),
+    );
     await waitFor("READY");
     await waitFor("GUILD_CREATE"); // seeded guild only
 

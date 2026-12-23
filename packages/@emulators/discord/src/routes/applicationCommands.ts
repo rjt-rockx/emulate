@@ -41,10 +41,7 @@ interface OptionInput {
  * Validate options array recursively. Returns an error tree or null.
  * `depth` tracks nesting level: 0 = top-level, 1 = inside a SubCommandGroup.
  */
-function validateOptions(
-  options: OptionInput[],
-  depth = 0,
-): Record<string, unknown> | null {
+function validateOptions(options: OptionInput[], depth = 0): Record<string, unknown> | null {
   const errors: Record<string, { _errors: Array<{ code: string; message: string }> }> = {};
 
   if (options.length > 25) {
@@ -59,7 +56,14 @@ function validateOptions(
     if (type === OptionType.SubCommand || type === OptionType.SubCommandGroup) continue;
     if (opt.required) {
       if (seenOptional) {
-        errors.options = { _errors: [{ code: "APPLICATION_COMMAND_OPTIONS_INVALID_ORDER", message: "Required options must precede optional ones." }] };
+        errors.options = {
+          _errors: [
+            {
+              code: "APPLICATION_COMMAND_OPTIONS_INVALID_ORDER",
+              message: "Required options must precede optional ones.",
+            },
+          ],
+        };
         return errors;
       }
     } else {
@@ -76,48 +80,88 @@ function validateOptions(
     // Validate option name: must match the same regex as CHAT_INPUT command names.
     const name = opt.name ?? "";
     if (!CHAT_INPUT_NAME_RE.test(name)) {
-      optErrors[`${prefix}.name`] = { _errors: [{ code: "STRING_TYPE_REGEX", message: "Must match ^[-_\\p{L}\\p{N}]{1,32}$" }] };
+      optErrors[`${prefix}.name`] = {
+        _errors: [{ code: "STRING_TYPE_REGEX", message: "Must match ^[-_\\p{L}\\p{N}]{1,32}$" }],
+      };
     } else if (name !== name.toLowerCase()) {
-      optErrors[`${prefix}.name`] = { _errors: [{ code: "APPLICATION_COMMAND_INVALID_NAME", message: "Option name must be lowercase" }] };
+      optErrors[`${prefix}.name`] = {
+        _errors: [{ code: "APPLICATION_COMMAND_INVALID_NAME", message: "Option name must be lowercase" }],
+      };
     }
 
     // Option description: 1-100 chars.
     const desc = opt.description ?? "";
     if (desc.length < 1 || desc.length > 100) {
-      optErrors[`${prefix}.description`] = { _errors: [{ code: "BASE_TYPE_BAD_LENGTH", message: "Must be between 1 and 100 in length." }] };
+      optErrors[`${prefix}.description`] = {
+        _errors: [{ code: "BASE_TYPE_BAD_LENGTH", message: "Must be between 1 and 100 in length." }],
+      };
     }
 
     // Choices: max 25, XOR autocomplete. Real Discord tolerates `choices: null` (libraries like
     // discordgo emit it for every option without omitempty) — treat null/absent as "no choices".
     if (Array.isArray(opt.choices)) {
       if (opt.choices.length > 25) {
-        optErrors[`${prefix}.choices`] = { _errors: [{ code: "BASE_TYPE_MAX_LENGTH", message: "Must be 25 or fewer in length." }] };
+        optErrors[`${prefix}.choices`] = {
+          _errors: [{ code: "BASE_TYPE_MAX_LENGTH", message: "Must be 25 or fewer in length." }],
+        };
       }
       if (opt.choices.length > 0 && opt.autocomplete) {
-        optErrors[`${prefix}.autocomplete`] = { _errors: [{ code: "APPLICATION_COMMAND_CHOICES_AND_AUTOCOMPLETE_MUTUALLY_EXCLUSIVE", message: "choices and autocomplete are mutually exclusive." }] };
+        optErrors[`${prefix}.autocomplete`] = {
+          _errors: [
+            {
+              code: "APPLICATION_COMMAND_CHOICES_AND_AUTOCOMPLETE_MUTUALLY_EXCLUSIVE",
+              message: "choices and autocomplete are mutually exclusive.",
+            },
+          ],
+        };
       }
     }
 
     // min_value / max_value: only INTEGER (4) or NUMBER (10). null (not set) is ignored.
     if ((opt.min_value != null || opt.max_value != null) && type !== OptionType.Integer && type !== OptionType.Number) {
-      optErrors[`${prefix}.min_value`] = { _errors: [{ code: "APPLICATION_COMMAND_INVALID_OPTION_TYPE", message: "min_value/max_value only valid on INTEGER or NUMBER options." }] };
+      optErrors[`${prefix}.min_value`] = {
+        _errors: [
+          {
+            code: "APPLICATION_COMMAND_INVALID_OPTION_TYPE",
+            message: "min_value/max_value only valid on INTEGER or NUMBER options.",
+          },
+        ],
+      };
     }
 
     // min_length / max_length: only STRING (3). null (not set) is ignored.
     if ((opt.min_length != null || opt.max_length != null) && type !== OptionType.String) {
-      optErrors[`${prefix}.min_length`] = { _errors: [{ code: "APPLICATION_COMMAND_INVALID_OPTION_TYPE", message: "min_length/max_length only valid on STRING options." }] };
+      optErrors[`${prefix}.min_length`] = {
+        _errors: [
+          {
+            code: "APPLICATION_COMMAND_INVALID_OPTION_TYPE",
+            message: "min_length/max_length only valid on STRING options.",
+          },
+        ],
+      };
     }
 
     // channel_types: only CHANNEL (7). Real Discord ignores `channel_types: null` / `[]` on
     // non-channel options (discordgo emits null for every option) — only a non-empty array is an error.
     if (Array.isArray(opt.channel_types) && opt.channel_types.length > 0 && type !== OptionType.Channel) {
-      optErrors[`${prefix}.channel_types`] = { _errors: [{ code: "APPLICATION_COMMAND_INVALID_OPTION_TYPE", message: "channel_types only valid on CHANNEL options." }] };
+      optErrors[`${prefix}.channel_types`] = {
+        _errors: [
+          { code: "APPLICATION_COMMAND_INVALID_OPTION_TYPE", message: "channel_types only valid on CHANNEL options." },
+        ],
+      };
     }
 
     // Subcommand nesting: SubCommandGroups (2) may only contain SubCommands (1), not more groups.
     if (type === OptionType.SubCommandGroup) {
       if (depth > 0) {
-        optErrors[`${prefix}.type`] = { _errors: [{ code: "APPLICATION_COMMAND_INVALID_NESTING", message: "SubCommandGroups cannot be nested more than one level." }] };
+        optErrors[`${prefix}.type`] = {
+          _errors: [
+            {
+              code: "APPLICATION_COMMAND_INVALID_NESTING",
+              message: "SubCommandGroups cannot be nested more than one level.",
+            },
+          ],
+        };
       } else if (opt.options) {
         const nestedErrors = validateOptions(opt.options as OptionInput[], depth + 1);
         if (nestedErrors) Object.assign(optErrors, nestedErrors);
@@ -125,7 +169,14 @@ function validateOptions(
         // Within a SubCommandGroup, only SubCommands are allowed — no further groups.
         for (const nested of opt.options as OptionInput[]) {
           if ((nested.type ?? 1) === OptionType.SubCommandGroup) {
-            optErrors[`${prefix}.options`] = { _errors: [{ code: "APPLICATION_COMMAND_INVALID_NESTING", message: "SubCommandGroups cannot be nested inside another SubCommandGroup." }] };
+            optErrors[`${prefix}.options`] = {
+              _errors: [
+                {
+                  code: "APPLICATION_COMMAND_INVALID_NESTING",
+                  message: "SubCommandGroups cannot be nested inside another SubCommandGroup.",
+                },
+              ],
+            };
             break;
           }
         }
@@ -154,7 +205,9 @@ function validateCommand(body: CommandInput): Record<string, unknown> | null {
     if (!CHAT_INPUT_NAME_RE.test(name)) {
       errors.name = { _errors: [{ code: "STRING_TYPE_REGEX", message: "Must match ^[-_\\p{L}\\p{N}]{1,32}$" }] };
     } else if (name !== name.toLowerCase()) {
-      errors.name = { _errors: [{ code: "APPLICATION_COMMAND_INVALID_NAME", message: "Command name must be lowercase" }] };
+      errors.name = {
+        _errors: [{ code: "APPLICATION_COMMAND_INVALID_NAME", message: "Command name must be lowercase" }],
+      };
     }
   } else if (name.length < 1 || name.length > 32) {
     // USER/MESSAGE context menu: 1-32 chars, spaces and mixed case allowed.
@@ -164,10 +217,14 @@ function validateCommand(body: CommandInput): Record<string, unknown> | null {
   const description = body.description ?? "";
   if (type === 1 || type === 4) {
     if (description.length < 1 || description.length > 100) {
-      errors.description = { _errors: [{ code: "BASE_TYPE_BAD_LENGTH", message: "Must be between 1 and 100 in length." }] };
+      errors.description = {
+        _errors: [{ code: "BASE_TYPE_BAD_LENGTH", message: "Must be between 1 and 100 in length." }],
+      };
     }
   } else if (description.length > 0) {
-    errors.description = { _errors: [{ code: "BASE_TYPE_BAD_LENGTH", message: "Must be empty for this command type." }] };
+    errors.description = {
+      _errors: [{ code: "BASE_TYPE_BAD_LENGTH", message: "Must be empty for this command type." }],
+    };
   }
 
   // Validate options if present.
@@ -213,13 +270,18 @@ function upsertCommand(
       type: body.type ?? existing.type,
       options: body.options ?? existing.options,
       default_member_permissions:
-        body.default_member_permissions !== undefined ? body.default_member_permissions : existing.default_member_permissions,
+        body.default_member_permissions !== undefined
+          ? body.default_member_permissions
+          : existing.default_member_permissions,
       dm_permission: body.dm_permission ?? existing.dm_permission,
       nsfw: body.nsfw ?? existing.nsfw,
       integration_types: body.integration_types !== undefined ? body.integration_types : existing.integration_types,
       contexts: body.contexts !== undefined ? body.contexts : existing.contexts,
       name_localizations: body.name_localizations !== undefined ? body.name_localizations : existing.name_localizations,
-      description_localizations: body.description_localizations !== undefined ? body.description_localizations : existing.description_localizations,
+      description_localizations:
+        body.description_localizations !== undefined
+          ? body.description_localizations
+          : existing.description_localizations,
       default_permission: body.default_permission !== undefined ? body.default_permission : existing.default_permission,
       handler: body.handler !== undefined ? body.handler : existing.handler,
       version: snowflake(),
@@ -331,7 +393,9 @@ export function applicationCommandsRoutes(ctx: DiscordRouteContext): void {
     for (const cmd of ds.commands.findBy("application_snowflake", appId).filter((x) => x.guild_snowflake === guildId)) {
       ds.commands.delete(cmd.id);
     }
-    const created = (Array.isArray(body) ? body : []).map((b) => toAPIApplicationCommand(upsertCommand(ds, appId, guildId, b).cmd));
+    const created = (Array.isArray(body) ? body : []).map((b) =>
+      toAPIApplicationCommand(upsertCommand(ds, appId, guildId, b).cmd),
+    );
     return c.json(created);
   });
 
@@ -360,7 +424,8 @@ export function applicationCommandsRoutes(ctx: DiscordRouteContext): void {
     if (body.name !== undefined) patch.name = body.name;
     if (body.description !== undefined) patch.description = body.description;
     if (body.options !== undefined) patch.options = body.options;
-    if (body.default_member_permissions !== undefined) patch.default_member_permissions = body.default_member_permissions;
+    if (body.default_member_permissions !== undefined)
+      patch.default_member_permissions = body.default_member_permissions;
     if (body.dm_permission !== undefined) patch.dm_permission = body.dm_permission;
     if (body.nsfw !== undefined) patch.nsfw = body.nsfw;
     if (body.integration_types !== undefined) patch.integration_types = body.integration_types;
@@ -423,7 +488,9 @@ export function applicationCommandsRoutes(ctx: DiscordRouteContext): void {
     for (const cmd of ds.commands.findBy("application_snowflake", appId).filter((x) => x.guild_snowflake === null)) {
       ds.commands.delete(cmd.id);
     }
-    const created = (Array.isArray(body) ? body : []).map((b) => toAPIApplicationCommand(upsertCommand(ds, appId, null, b).cmd));
+    const created = (Array.isArray(body) ? body : []).map((b) =>
+      toAPIApplicationCommand(upsertCommand(ds, appId, null, b).cmd),
+    );
     return c.json(created);
   });
 
@@ -452,7 +519,8 @@ export function applicationCommandsRoutes(ctx: DiscordRouteContext): void {
     if (body.name !== undefined) patch.name = body.name;
     if (body.description !== undefined) patch.description = body.description;
     if (body.options !== undefined) patch.options = body.options;
-    if (body.default_member_permissions !== undefined) patch.default_member_permissions = body.default_member_permissions;
+    if (body.default_member_permissions !== undefined)
+      patch.default_member_permissions = body.default_member_permissions;
     if (body.dm_permission !== undefined) patch.dm_permission = body.dm_permission;
     if (body.nsfw !== undefined) patch.nsfw = body.nsfw;
     if (body.integration_types !== undefined) patch.integration_types = body.integration_types;

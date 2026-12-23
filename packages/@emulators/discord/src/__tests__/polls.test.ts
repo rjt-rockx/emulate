@@ -26,7 +26,7 @@ describe("discord polls", () => {
         method: "POST",
         headers: botHeaders(),
         body: JSON.stringify({ poll: POLL }),
-      })
+      }),
     );
     expect(msg.poll.question.text).toBe("Best language?");
     expect(msg.poll.results.is_finalized).toBe(false);
@@ -37,19 +37,19 @@ describe("discord polls", () => {
         method: "POST",
         headers: botHeaders(),
         body: JSON.stringify({ message_id: msg.id, answer_id: 1, user: developer.snowflake }),
-      })
+      }),
     );
     expect(voted.poll.results.answer_counts.find((a) => a.id === 1)?.count).toBe(1);
 
     // list voters for answer 1
     const voters = await json<{ users: Array<{ id: string }> }>(
-      await app.request(api(`/channels/${ch}/polls/${msg.id}/answers/1`), { headers: botHeaders() })
+      await app.request(api(`/channels/${ch}/polls/${msg.id}/answers/1`), { headers: botHeaders() }),
     );
     expect(voters.users.some((u) => u.id === developer.snowflake)).toBe(true);
 
     // finalize
     const expired = await json<{ poll: { results: { is_finalized: boolean } } }>(
-      await app.request(api(`/channels/${ch}/polls/${msg.id}/expire`), { method: "POST", headers: botHeaders() })
+      await app.request(api(`/channels/${ch}/polls/${msg.id}/expire`), { method: "POST", headers: botHeaders() }),
     );
     expect(expired.poll.results.is_finalized).toBe(true);
   });

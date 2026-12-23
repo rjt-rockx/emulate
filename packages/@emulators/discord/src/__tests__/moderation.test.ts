@@ -20,7 +20,7 @@ describe("discord stage instances", () => {
         method: "POST",
         headers: botHeaders(),
         body: JSON.stringify({ channel_id: stageId, topic: "Town Hall" }),
-      })
+      }),
     );
     expect(created.topic).toBe("Town Hall");
     expect(created.channel_id).toBe(stageId);
@@ -49,13 +49,22 @@ describe("discord auto-moderation", () => {
       await app.request(api(`/guilds/${guild}/auto-moderation/rules`), {
         method: "POST",
         headers: botHeaders(),
-        body: JSON.stringify({ name: "no spam", event_type: 1, trigger_type: 1, trigger_metadata: { keyword_filter: ["spam"] }, actions: [{ type: 1 }], enabled: true }),
-      })
+        body: JSON.stringify({
+          name: "no spam",
+          event_type: 1,
+          trigger_type: 1,
+          trigger_metadata: { keyword_filter: ["spam"] },
+          actions: [{ type: 1 }],
+          enabled: true,
+        }),
+      }),
     );
     expect(created.name).toBe("no spam");
     expect(created.enabled).toBe(true);
 
-    const list = await json<Array<{ id: string }>>(await app.request(api(`/guilds/${guild}/auto-moderation/rules`), { headers: botHeaders() }));
+    const list = await json<Array<{ id: string }>>(
+      await app.request(api(`/guilds/${guild}/auto-moderation/rules`), { headers: botHeaders() }),
+    );
     expect(list.some((r) => r.id === created.id)).toBe(true);
 
     const patched = await json<{ enabled: boolean }>(
@@ -63,11 +72,14 @@ describe("discord auto-moderation", () => {
         method: "PATCH",
         headers: botHeaders(),
         body: JSON.stringify({ enabled: false }),
-      })
+      }),
     );
     expect(patched.enabled).toBe(false);
 
-    const del = await app.request(api(`/guilds/${guild}/auto-moderation/rules/${created.id}`), { method: "DELETE", headers: botHeaders() });
+    const del = await app.request(api(`/guilds/${guild}/auto-moderation/rules/${created.id}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(del.status).toBe(204);
     expect(getDiscordStore(store).autoModRules.findOneBy("snowflake", created.id)).toBeUndefined();
   });

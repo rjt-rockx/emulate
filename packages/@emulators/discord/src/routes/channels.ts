@@ -36,9 +36,12 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   const { app, store, bus } = ctx;
 
   app.get("/api/v:version/guilds/:guildId/channels", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
-    const _guild = requireGuild(c, ds, guildId); if (_guild instanceof Response) return _guild;
+    const _guild = requireGuild(c, ds, guildId);
+    if (_guild instanceof Response) return _guild;
     const channels = ds.channels
       .findBy("guild_snowflake", guildId)
       .sort((a, b) => a.position - b.position)
@@ -47,9 +50,12 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.post("/api/v:version/guilds/:guildId/channels", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
-    const _guild = requireGuild(c, ds, guildId); if (_guild instanceof Response) return _guild;
+    const _guild = requireGuild(c, ds, guildId);
+    if (_guild instanceof Response) return _guild;
     const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageChannels, { guildId });
     if (denied) return denied;
     const body = await readBody<Record<string, unknown>>(c);
@@ -64,7 +70,10 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
         return invalidFormBody(c, { topic: `Must be ${maxTopic} or fewer in length.` });
       }
     }
-    if (typeof body.rate_limit_per_user === "number" && (body.rate_limit_per_user < 0 || body.rate_limit_per_user > 21600)) {
+    if (
+      typeof body.rate_limit_per_user === "number" &&
+      (body.rate_limit_per_user < 0 || body.rate_limit_per_user > 21600)
+    ) {
       return invalidFormBody(c, { rate_limit_per_user: "Must be between 0 and 21600." });
     }
     if (typeof body.user_limit === "number" && (body.user_limit < 0 || body.user_limit > 10000)) {
@@ -73,8 +82,11 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
     if (typeof body.bitrate === "number" && body.bitrate < 8000) {
       return invalidFormBody(c, { bitrate: "Must be 8000 or greater." });
     }
-    if (body.default_auto_archive_duration !== undefined && body.default_auto_archive_duration !== null &&
-        !AUTO_ARCHIVE_DURATIONS.has(body.default_auto_archive_duration as number)) {
+    if (
+      body.default_auto_archive_duration !== undefined &&
+      body.default_auto_archive_duration !== null &&
+      !AUTO_ARCHIVE_DURATIONS.has(body.default_auto_archive_duration as number)
+    ) {
       return invalidFormBody(c, { default_auto_archive_duration: "Must be one of 60, 1440, 4320, 10080." });
     }
     if (Array.isArray(body.available_tags) && body.available_tags.length > 20) {
@@ -115,8 +127,14 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.patch("/api/v:version/guilds/:guildId/channels", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
-    const body = (await c.req.json().catch(() => [])) as Array<{ id: string; position?: number; parent_id?: string | null }>;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
+    const body = (await c.req.json().catch(() => [])) as Array<{
+      id: string;
+      position?: number;
+      parent_id?: string | null;
+    }>;
     for (const entry of Array.isArray(body) ? body : []) {
       const channel = ds.channels.findOneBy("snowflake", entry.id);
       if (!channel) continue;
@@ -129,8 +147,11 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/channels/:channelId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
-    const channel = requireChannel(c, ds, c.req.param("channelId")); if (channel instanceof Response) return channel;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const channel = requireChannel(c, ds, c.req.param("channelId"));
+    if (channel instanceof Response) return channel;
     const payload = toAPIChannel(channel, ds);
     // For a thread, include the current user's thread-member object if they have joined.
     const isThread = isThreadType(channel.type);
@@ -150,8 +171,11 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.patch("/api/v:version/channels/:channelId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
-    const channel = requireChannel(c, ds, c.req.param("channelId")); if (channel instanceof Response) return channel;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const channel = requireChannel(c, ds, c.req.param("channelId"));
+    if (channel instanceof Response) return channel;
     // P-1: PATCH /channels/:id -> MANAGE_CHANNELS (or MANAGE_THREADS for threads).
     const channelId = c.req.param("channelId");
     const isThreadForPerm = isThreadType(channel.type);
@@ -173,7 +197,10 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
       }
     }
 
-    if (typeof body.rate_limit_per_user === "number" && (body.rate_limit_per_user < 0 || body.rate_limit_per_user > 21600)) {
+    if (
+      typeof body.rate_limit_per_user === "number" &&
+      (body.rate_limit_per_user < 0 || body.rate_limit_per_user > 21600)
+    ) {
       return invalidFormBody(c, { rate_limit_per_user: "Must be between 0 and 21600." });
     }
 
@@ -188,8 +215,11 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
       return invalidFormBody(c, { bitrate: "Must be 8000 or greater." });
     }
 
-    if (body.default_auto_archive_duration !== undefined && body.default_auto_archive_duration !== null &&
-        !AUTO_ARCHIVE_DURATIONS.has(body.default_auto_archive_duration as number)) {
+    if (
+      body.default_auto_archive_duration !== undefined &&
+      body.default_auto_archive_duration !== null &&
+      !AUTO_ARCHIVE_DURATIONS.has(body.default_auto_archive_duration as number)
+    ) {
       return invalidFormBody(c, { default_auto_archive_duration: "Must be one of 60, 1440, 4320, 10080." });
     }
 
@@ -207,8 +237,7 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
     if (body.type !== undefined) {
       const fromType = channel.type;
       const toType = body.type as number;
-      const allowedConversion =
-        (fromType === 0 && toType === 5) || (fromType === 5 && toType === 0);
+      const allowedConversion = (fromType === 0 && toType === 5) || (fromType === 5 && toType === 0);
       if (!allowedConversion) {
         if (fromType !== toType) {
           return invalidFormBody(c, { type: "Cannot convert channel to this type." });
@@ -242,8 +271,12 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
     if (body.applied_tags !== undefined) patch.applied_tags = body.applied_tags;
     const isThread = isThreadType(channel.type);
     // T-3: auto_archive_duration (thread metadata field) must be one of {60,1440,4320,10080}.
-    if (isThread && body.auto_archive_duration !== undefined && body.auto_archive_duration !== null &&
-        !AUTO_ARCHIVE_DURATIONS.has(body.auto_archive_duration as number)) {
+    if (
+      isThread &&
+      body.auto_archive_duration !== undefined &&
+      body.auto_archive_duration !== null &&
+      !AUTO_ARCHIVE_DURATIONS.has(body.auto_archive_duration as number)
+    ) {
       return invalidFormBody(c, { auto_archive_duration: "Must be one of 60, 1440, 4320, 10080." });
     }
     if (
@@ -253,7 +286,12 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
         body.auto_archive_duration !== undefined ||
         body.invitable !== undefined)
     ) {
-      const existingMeta = channel.thread_metadata ?? { archived: false, auto_archive_duration: 1440, archive_timestamp: new Date().toISOString(), locked: false };
+      const existingMeta = channel.thread_metadata ?? {
+        archived: false,
+        auto_archive_duration: 1440,
+        archive_timestamp: new Date().toISOString(),
+        locked: false,
+      };
       const newArchived = body.archived !== undefined ? !!body.archived : existingMeta.archived;
       const archiveChanged = body.archived !== undefined || body.auto_archive_duration !== undefined;
       patch.thread_metadata = {
@@ -294,12 +332,17 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/channels/:channelId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
-    const channel = requireChannel(c, ds, c.req.param("channelId")); if (channel instanceof Response) return channel;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const channel = requireChannel(c, ds, c.req.param("channelId"));
+    if (channel instanceof Response) return channel;
     // P-1: DELETE /channels/:id -> MANAGE_CHANNELS (or MANAGE_THREADS if channel is a thread).
     const isThreadForPerm = isThreadType(channel.type);
     const deletePermFlag = isThreadForPerm ? PermissionFlags.ManageThreads : PermissionFlags.ManageChannels;
-    const deniedDelete = requirePermission(c, store, auth.user?.snowflake, deletePermFlag, { channelId: channel.snowflake });
+    const deniedDelete = requirePermission(c, store, auth.user?.snowflake, deletePermFlag, {
+      channelId: channel.snowflake,
+    });
     if (deniedDelete) return deniedDelete;
     const payload = toAPIChannel(channel, ds);
     const isThread = isThreadType(channel.type);
@@ -324,11 +367,16 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.post("/api/v:version/channels/:channelId/typing", (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
-    const channel = requireChannel(c, ds, c.req.param("channelId")); if (channel instanceof Response) return channel;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const channel = requireChannel(c, ds, c.req.param("channelId"));
+    if (channel instanceof Response) return channel;
     // In a guild channel, TYPING_START carries the typing user's guild member object.
     const member = channel.guild_snowflake
-      ? ds.members.findBy("guild_snowflake", channel.guild_snowflake).find((m) => m.user_snowflake === auth.user!.snowflake)
+      ? ds.members
+          .findBy("guild_snowflake", channel.guild_snowflake)
+          .find((m) => m.user_snowflake === auth.user!.snowflake)
       : undefined;
     bus.publish({
       t: "TYPING_START",
@@ -348,10 +396,15 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   // Permission overwrites
 
   app.put("/api/v:version/channels/:channelId/permissions/:overwriteId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
-    const channel = requireChannel(c, ds, c.req.param("channelId")); if (channel instanceof Response) return channel;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const channel = requireChannel(c, ds, c.req.param("channelId"));
+    if (channel instanceof Response) return channel;
     // P-1: PUT /channels/:id/permissions/:overwriteId -> MANAGE_ROLES.
-    const deniedPut = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageRoles, { channelId: channel.snowflake });
+    const deniedPut = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageRoles, {
+      channelId: channel.snowflake,
+    });
     if (deniedPut) return deniedPut;
     const overwriteId = c.req.param("overwriteId");
     const body = (await c.req.json().catch(() => ({}))) as { type?: number; allow?: string; deny?: string };
@@ -370,7 +423,12 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
     overwrites.push(overwrite);
     ds.channels.update(channel.id, { permission_overwrites: overwrites });
     const updated = ds.channels.findOneBy("snowflake", channel.snowflake)!;
-    bus.publish({ t: "CHANNEL_UPDATE", guildId: updated.guild_snowflake, requiredIntents: Intents.Guilds, d: toAPIChannel(updated, ds) });
+    bus.publish({
+      t: "CHANNEL_UPDATE",
+      guildId: updated.guild_snowflake,
+      requiredIntents: Intents.Guilds,
+      d: toAPIChannel(updated, ds),
+    });
     if (updated.guild_snowflake) {
       recordAudit(ds, bus, {
         guildSnowflake: updated.guild_snowflake,
@@ -391,10 +449,15 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/channels/:channelId/permissions/:overwriteId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
-    const channel = requireChannel(c, ds, c.req.param("channelId")); if (channel instanceof Response) return channel;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const channel = requireChannel(c, ds, c.req.param("channelId"));
+    if (channel instanceof Response) return channel;
     // P-1: DELETE /channels/:id/permissions/:overwriteId -> MANAGE_ROLES.
-    const deniedDel = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageRoles, { channelId: channel.snowflake });
+    const deniedDel = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageRoles, {
+      channelId: channel.snowflake,
+    });
     if (deniedDel) return deniedDel;
     const overwriteId = c.req.param("overwriteId");
     const removed = channel.permission_overwrites.find((o) => o.id === overwriteId);
@@ -402,7 +465,12 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
       permission_overwrites: channel.permission_overwrites.filter((o) => o.id !== overwriteId),
     });
     const updated = ds.channels.findOneBy("snowflake", channel.snowflake)!;
-    bus.publish({ t: "CHANNEL_UPDATE", guildId: updated.guild_snowflake, requiredIntents: Intents.Guilds, d: toAPIChannel(updated, ds) });
+    bus.publish({
+      t: "CHANNEL_UPDATE",
+      guildId: updated.guild_snowflake,
+      requiredIntents: Intents.Guilds,
+      d: toAPIChannel(updated, ds),
+    });
     if (updated.guild_snowflake && removed) {
       recordAudit(ds, bus, {
         guildSnowflake: updated.guild_snowflake,
@@ -425,9 +493,12 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   // Announcement channels: crosspost + follow
 
   app.post("/api/v:version/channels/:channelId/messages/:messageId/crosspost", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const channelId = c.req.param("channelId");
-    const message = requireMessage(c, ds, channelId, c.req.param("messageId")); if (message instanceof Response) return message;
+    const message = requireMessage(c, ds, channelId, c.req.param("messageId"));
+    if (message instanceof Response) return message;
     ds.messages.update(message.id, { flags: message.flags | MESSAGE_FLAG_CROSSPOSTED });
     const updated = ds.messages.findOneBy("snowflake", message.snowflake)!;
     const payload = toAPIMessage(updated, ds);
@@ -444,8 +515,11 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
 
   // Follow an announcement channel: creates a channel-follower webhook in the target channel.
   app.post("/api/v:version/channels/:channelId/followers", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
-    const source = requireChannel(c, ds, c.req.param("channelId")); if (source instanceof Response) return source;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const source = requireChannel(c, ds, c.req.param("channelId"));
+    if (source instanceof Response) return source;
     const body = (await c.req.json().catch(() => ({}))) as { webhook_channel_id?: string };
     const targetId = body.webhook_channel_id ?? "";
     const target = ds.channels.findOneBy("snowflake", targetId);
@@ -478,9 +552,12 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   // Pins (current API under /messages/pins)
 
   app.get("/api/v:version/channels/:channelId/messages/pins", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const channelId = c.req.param("channelId");
-    const _ch = requireChannel(c, ds, channelId); if (_ch instanceof Response) return _ch;
+    const _ch = requireChannel(c, ds, channelId);
+    if (_ch instanceof Response) return _ch;
     const items = ds.messages
       .findBy("channel_snowflake", channelId)
       .filter((m) => m.pinned)
@@ -490,14 +567,21 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   });
 
   const setPinnedNew = (channelIdParam: string, messageIdParam: string, pinned: boolean, c: Context<AppEnv>) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
-    const message = requireMessage(c, ds, channelIdParam, messageIdParam); if (message instanceof Response) return message;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
+    const message = requireMessage(c, ds, channelIdParam, messageIdParam);
+    if (message instanceof Response) return message;
     ds.messages.update(message.id, { pinned });
     bus.publish({
       t: "CHANNEL_PINS_UPDATE",
       guildId: message.guild_snowflake,
       requiredIntents: Intents.Guilds,
-      d: { guild_id: message.guild_snowflake ?? undefined, channel_id: channelIdParam, last_pin_timestamp: new Date().toISOString() },
+      d: {
+        guild_id: message.guild_snowflake ?? undefined,
+        channel_id: channelIdParam,
+        last_pin_timestamp: new Date().toISOString(),
+      },
     });
     return new Response(null, { status: 204 });
   };
@@ -537,10 +621,15 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
 
   // Set a voice channel's status string.
   app.put("/api/v:version/channels/:channelId/voice-status", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
-    const channel = requireChannel(c, ds, c.req.param("channelId")); if (channel instanceof Response) return channel;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const channel = requireChannel(c, ds, c.req.param("channelId"));
+    if (channel instanceof Response) return channel;
     // C-8: requires SET_VOICE_CHANNEL_STATUS.
-    const deniedStatus = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SetVoiceChannelStatus, { channelId: channel.snowflake });
+    const deniedStatus = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SetVoiceChannelStatus, {
+      channelId: channel.snowflake,
+    });
     if (deniedStatus) return deniedStatus;
     const body = (await c.req.json().catch(() => ({}))) as { status?: string | null };
     if (typeof body.status === "string" && body.status.length > 500) {

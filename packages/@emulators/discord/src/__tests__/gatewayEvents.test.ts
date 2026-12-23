@@ -67,7 +67,11 @@ describe("REST mutations dispatch their gateway events", () => {
     expect((emojis.d as { emojis: Array<{ name: string }> }).emojis.some((e) => e.name === "blobwave")).toBe(true);
 
     // Invite create -> INVITE_CREATE
-    await fetch(api(`/channels/${channelId}/invites`, emu.baseUrl), { method: "POST", headers: botHeaders(), body: "{}" });
+    await fetch(api(`/channels/${channelId}/invites`, emu.baseUrl), {
+      method: "POST",
+      headers: botHeaders(),
+      body: "{}",
+    });
     const invite = await waitFor("INVITE_CREATE");
     expect((invite.d as { channel_id: string }).channel_id).toBe(channelId);
 
@@ -82,8 +86,15 @@ describe("REST mutations dispatch their gateway events", () => {
 
     // Ban -> GUILD_AUDIT_LOG_ENTRY_CREATE (and GUILD_BAN_ADD). Match the ban entry
     // specifically: other mutations above (e.g. webhook create) also emit audit entries.
-    await fetch(api(`/guilds/${guildId}/bans/${developer}`, emu.baseUrl), { method: "PUT", headers: botHeaders(), body: "{}" });
-    const audit = await waitWhere("GUILD_AUDIT_LOG_ENTRY_CREATE", (f) => (f.d as { action_type: number }).action_type === 22);
+    await fetch(api(`/guilds/${guildId}/bans/${developer}`, emu.baseUrl), {
+      method: "PUT",
+      headers: botHeaders(),
+      body: "{}",
+    });
+    const audit = await waitWhere(
+      "GUILD_AUDIT_LOG_ENTRY_CREATE",
+      (f) => (f.d as { action_type: number }).action_type === 22,
+    );
     expect((audit.d as { target_id: string }).target_id).toBe(developer);
     await waitFor("GUILD_BAN_ADD");
 

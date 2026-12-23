@@ -62,11 +62,14 @@ describe("real-bot fidelity regressions", () => {
       callback_used: false,
       expires_at: new Date(Date.now() + 900_000).toISOString(),
     });
-    const res = await app.request(api(`/interactions/${interaction.snowflake}/${interaction.token}/callback?with_response=1`), {
-      method: "POST",
-      headers: botHeaders(),
-      body: JSON.stringify({ type: 4, data: { content: "pong" } }),
-    });
+    const res = await app.request(
+      api(`/interactions/${interaction.snowflake}/${interaction.token}/callback?with_response=1`),
+      {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ type: 4, data: { content: "pong" } }),
+      },
+    );
     expect(res.status).toBe(200);
     const body = await json<{ interaction: { id: string }; resource?: { message?: { content: string } } }>(res);
     expect(body.interaction.id).toBe(interaction.snowflake);
@@ -155,7 +158,13 @@ describe("real-bot fidelity regressions", () => {
     const res = await app.request(`${TEST_BASE_URL}/__emulate/interactions`, {
       method: "POST",
       headers: botHeaders(),
-      body: JSON.stringify({ type: 2, commandName: "clear", channelSnowflake: ids.general, guildSnowflake: ids.guild, userSnowflake: ids.developer }),
+      body: JSON.stringify({
+        type: 2,
+        commandName: "clear",
+        channelSnowflake: ids.general,
+        guildSnowflake: ids.guild,
+        userSnowflake: ids.developer,
+      }),
     });
     const { interaction } = await json<{
       interaction: { member?: { permissions?: string }; guild?: { id: string; locale?: string; features?: unknown[] } };
@@ -188,7 +197,9 @@ describe("real-bot fidelity regressions", () => {
     expect(state.user_id).toBe(ids.developer);
 
     // Persisted: GET voice-states reflects it.
-    const fetched = await app.request(api(`/guilds/${ids.guild}/voice-states/${ids.developer}`), { headers: botHeaders() });
+    const fetched = await app.request(api(`/guilds/${ids.guild}/voice-states/${ids.developer}`), {
+      headers: botHeaders(),
+    });
     expect(fetched.status).toBe(200);
 
     const evt = events.find((e) => e.t === "VOICE_STATE_UPDATE");
@@ -208,7 +219,13 @@ describe("real-bot fidelity regressions", () => {
       await app.request(`${TEST_BASE_URL}/__emulate/interactions`, {
         method: "POST",
         headers: botHeaders(),
-        body: JSON.stringify({ type: 2, commandName: "ping", channelSnowflake: ids.general, guildSnowflake: ids.guild, userSnowflake: ids.developer }),
+        body: JSON.stringify({
+          type: 2,
+          commandName: "ping",
+          channelSnowflake: ids.general,
+          guildSnowflake: ids.guild,
+          userSnowflake: ids.developer,
+        }),
       }),
     );
     await app.request(api(`/interactions/${trig.id}/${trig.token}/callback`), {

@@ -1,4 +1,13 @@
+/*!
+ * This HTTP compatibility layer builds on Hono's API and design.
+ * https://github.com/honojs/hono
+ * Copyright (c) 2021 - present, Yusuke Wada and Hono contributors
+ * MIT license: see THIRD_PARTY_NOTICES.md in the repository and npm packages.
+ */
+import { lookup } from "node:dns/promises";
+import { connect, isIP } from "node:net";
 import { createServer as createNodeServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { Duplex } from "node:stream";
 
 type BodyInit = ConstructorParameters<typeof Response>[0];
 type HeadersInit = ConstructorParameters<typeof Headers>[0];
@@ -19,6 +28,18 @@ export type MiddlewareHandler<E = unknown> = Handler<E>;
 export type ErrorHandler<E = unknown> = (err: unknown, c: Context<E>) => Response | Promise<Response>;
 export type FetchHandler = (request: Request) => Response | Promise<Response>;
 
+export interface HttpOptions {
+  strictRoutes?: boolean;
+  strictJson?: boolean;
+  onError?: (error: unknown, request: Request) => void;
+}
+
+export interface RouteInfo {
+  method: string;
+  path: string;
+  source?: string;
+}
+
 interface CompiledPath {
   pattern: string;
   regex: RegExp;
@@ -29,6 +50,7 @@ interface Route<E> {
   method: string;
   compiled: CompiledPath;
   handlers: Handler<E>[];
+  source?: string;
 }
 
 interface MatchedHandler<E> {
@@ -39,7 +61,12 @@ interface MatchedHandler<E> {
 export interface ServeOptions {
   fetch: FetchHandler;
   port?: number;
+  /** Listening address. Defaults to IPv4 loopback (127.0.0.1). */
   hostname?: string;
+  /** Abort each request's signal and stop writing when the client closes the response before it finishes. */
+  abortOnClose?: boolean;
+  /** Answers a WebSocket upgrade. Without one, every upgrade is refused. */
+  upgrade?: (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
 }
 
 export interface CorsOptions {
@@ -59,6 +86,7 @@ export class HonoRequest<P extends string = string> {
   constructor(
     request: Request,
     private readonly params: Record<string, string>,
+    private readonly strictJson = false,
   ) {
     this.raw = request;
     this.url = request.url;
@@ -93,8 +121,13 @@ export class HonoRequest<P extends string = string> {
     return this.params[name] ?? "";
   }
 
-  json<T = any>(): Promise<T> {
-    return this.raw.json() as Promise<T>;
+  async json<T = any>(): Promise<T> {
+    try {
+      return (await this.raw.json()) as T;
+    } catch (error) {
+      if (!this.strictJson) throw error;
+      throw Object.assign(new Error("Invalid JSON request body", { cause: error }), { status: 400 });
+    }
   }
 
   text(): Promise<string> {
@@ -119,7 +152,7 @@ export class HonoRequest<P extends string = string> {
       return out;
     }
     if (contentType.includes("application/json")) {
-      const body = await this.raw.json().catch(() => ({}));
+      const body = this.strictJson ? await this.json() : await this.raw.json().catch(() => ({}));
       return body && typeof body === "object" && !Array.isArray(body)
         ? (body as Record<string, FormDataEntryValue | FormDataEntryValue[]>)
         : {};
@@ -128,18 +161,24 @@ export class HonoRequest<P extends string = string> {
   }
 }
 
+const RENDERS_AS_PAGE = /html|xml|xsl|rdf|svg/i;
+
 export class Context<E = unknown, P extends string = string> {
   readonly req: HonoRequest<P>;
   private readonly vars = new Map<string, unknown>();
   private readonly responseHeaders = new Headers();
+  private readonly headerOperations: Array<{ name: string; value: string; append: boolean }> = [];
+  private readonly appliedHeaders = new WeakMap<Response, number>();
   private responseStatus = 200;
 
   constructor(
     request: Request,
     params: Record<string, string>,
     private readonly notFoundHandler: (c: Context<E>) => Response | Promise<Response>,
+    strictJson = false,
+    private readonly stripHeadBody = true,
   ) {
-    this.req = new HonoRequest<P>(request, params);
+    this.req = new HonoRequest<P>(request, params, strictJson);
   }
 
   get<K extends keyof VariablesOf<E> & string>(key: K): VariablesOf<E>[K] | undefined {
@@ -150,8 +189,10 @@ export class Context<E = unknown, P extends string = string> {
     this.vars.set(key, value);
   }
 
-  header(name: string, value: string): void {
-    this.responseHeaders.set(name, value);
+  header(name: string, value: string, options?: { append?: boolean }): void {
+    if (options?.append) this.responseHeaders.append(name, value);
+    else this.responseHeaders.set(name, value);
+    this.headerOperations.push({ name, value, append: options?.append === true });
   }
 
   status(status: number): void {
@@ -159,9 +200,7 @@ export class Context<E = unknown, P extends string = string> {
   }
 
   json(data: unknown, status?: ContentfulStatusCode, headers?: HeadersInit): Response {
-    // Plain `application/json` (no charset) matches what real APIs like Discord return and
-    // what strict clients (e.g. discord.py) require for exact Content-Type matching.
-    return this.response(JSON.stringify(data), status, defaultContentType(headers, "application/json"));
+    return this.response(JSON.stringify(data), status, defaultContentType(headers, "application/json; charset=UTF-8"));
   }
 
   text(text: string, status?: ContentfulStatusCode, headers?: HeadersInit): Response {
@@ -176,6 +215,18 @@ export class Context<E = unknown, P extends string = string> {
     return this.response(body, status, headers);
   }
 
+  /**
+   * Sends bytes a caller uploaded. Browsers may not sniff the type, and types that render as a page
+   * are sandboxed, so an uploaded file cannot run script in the origin that serves the emulator.
+   */
+  file(body: BodyInit, contentType: string, headers?: HeadersInit): Response {
+    const merged = new Headers(headers);
+    if (contentType) merged.set("Content-Type", contentType);
+    merged.set("X-Content-Type-Options", "nosniff");
+    if (!contentType || RENDERS_AS_PAGE.test(contentType)) merged.set("Content-Security-Policy", "sandbox");
+    return this.response(body, 200, merged);
+  }
+
   redirect(location: string, status: ContentfulStatusCode = 302): Response {
     return this.response(null, status, { Location: location });
   }
@@ -185,12 +236,14 @@ export class Context<E = unknown, P extends string = string> {
   }
 
   finalize(response: Response): Response {
-    if (!hasHeaders(this.responseHeaders)) return response;
+    const applied = this.appliedHeaders.get(response) ?? 0;
+    const merge = applied !== this.headerOperations.length;
+    const drop = this.stripHeadBody && this.req.method === "HEAD" && response.body !== null;
+    if (!merge && !drop) return response;
     const headers = new Headers(response.headers);
-    this.responseHeaders.forEach((value, key) => {
-      headers.set(key, value);
-    });
-    return new Response(response.body, {
+    if (merge) mergeHeaders(headers, this.headerOperations.slice(applied));
+    if (drop) void response.body!.cancel().catch(() => {});
+    return new Response(drop ? null : response.body, {
       status: response.status,
       statusText: response.statusText,
       headers,
@@ -199,20 +252,69 @@ export class Context<E = unknown, P extends string = string> {
 
   private response(body: BodyInit | null, status?: ContentfulStatusCode, headers?: HeadersInit): Response {
     const merged = new Headers(headers);
-    this.responseHeaders.forEach((value, key) => {
-      merged.set(key, value);
-    });
-    return new Response(body, {
+    mergeHeaders(merged, this.headerOperations);
+    const response = new Response(body, {
       status: status ?? this.responseStatus,
       headers: merged,
     });
+    this.appliedHeaders.set(response, this.headerOperations.length);
+    return response;
   }
 }
 
+function mergeHeaders(target: Headers, operations: Array<{ name: string; value: string; append: boolean }>): void {
+  for (const { name, value, append } of operations) {
+    if (append) target.append(name, value);
+    else target.set(name, value);
+  }
+}
+
+function carriedStatus(err: unknown): number | undefined {
+  if (err && typeof err === "object" && "status" in err) {
+    const s = (err as { status: unknown }).status;
+    if (typeof s === "number" && Number.isInteger(s) && s >= 400 && s <= 599) return s;
+  }
+  return undefined;
+}
+
+/** Returns the HTTP error status (400 to 599) carried by an error, defaulting to 500. */
+export function errorStatus(err: unknown): number {
+  return carriedStatus(err) ?? 500;
+}
+
+/** Renders an error as the JSON body `{ message, documentation_url }` with the status the error carries. */
+export function renderApiError(err: unknown, c: Context<any>): Response {
+  const message = err instanceof Error ? err.message : "Internal Server Error";
+  return c.json(
+    { message, documentation_url: (c.get("docsUrl") as string | undefined) ?? "https://emulate.dev" },
+    errorStatus(err) as ContentfulStatusCode,
+  );
+}
+
+const rawHeadApps = new WeakSet<Hono<any>>();
+
+/** Marks an app whose runtime strips HEAD bodies itself after tracking the discarded stream. */
+export function preserveHeadBody(app: Hono<any>): void {
+  rawHeadApps.add(app);
+}
+
 export class Hono<E = unknown> {
+  constructor(private readonly options: HttpOptions = {}) {}
+
+  get routeTable(): RouteInfo[] {
+    return this.routes.map((r) => ({ method: r.method, path: r.compiled.pattern, source: r.source }));
+  }
+
+  matchedRoute(method: string, path: string): RouteInfo | undefined {
+    const route =
+      this.routes.find((r) => r.method === method && matchPath(r.compiled, path)) ??
+      (method === "HEAD" ? this.routes.find((r) => r.method === "GET" && matchPath(r.compiled, path)) : undefined);
+    return route && { method: route.method, path: route.compiled.pattern, source: route.source };
+  }
   private readonly middleware: Route<E>[] = [];
   private readonly routes: Route<E>[] = [];
-  private errorHandler: ErrorHandler<E> = (err) => {
+  private errorHandler: ErrorHandler<E> = (err, c) => {
+    if (carriedStatus(err) !== undefined) return renderApiError(err, c);
     const message = err instanceof Error ? err.message : "Internal Server Error";
     return new Response(message, { status: 500 });
   };
@@ -231,7 +333,20 @@ export class Hono<E = unknown> {
   }
 
   on<P extends string = string>(method: string, path: string, ...handlers: Handler<E, P>[]): this {
-    this.routes.push({ method: method.toUpperCase(), compiled: compilePath(path), handlers: handlers as Handler<E>[] });
+    const compiled = compilePath(path);
+    const source = this.options.strictRoutes ? new Error().stack?.split("\n").slice(2).join("\n") : undefined;
+    if (this.options.strictRoutes) {
+      if (path === "/_emulate" || path.startsWith("/_emulate/"))
+        throw new Error(`Route ${method} ${path} uses the reserved /_emulate namespace`);
+      const existing = this.routes.find(
+        (r) => r.method === method.toUpperCase() && r.compiled.regex.source === compiled.regex.source,
+      );
+      if (existing)
+        throw new Error(
+          `Duplicate route ${method} ${path}\nFirst registration:${existing.source}\nSecond registration:${source}`,
+        );
+    }
+    this.routes.push({ method: method.toUpperCase(), compiled, handlers: handlers as Handler<E>[], source });
     return this;
   }
 
@@ -276,12 +391,19 @@ export class Hono<E = unknown> {
     const path = url.pathname;
     const method = request.method.toUpperCase();
     const matched = this.match(method, path);
-    const context = new Context<E>(request, matched.params, this.notFoundHandler);
+    const context = new Context<E>(
+      request,
+      matched.params,
+      this.notFoundHandler,
+      this.options.strictJson,
+      !rawHeadApps.has(this),
+    );
 
     try {
       const response = await this.dispatch(context, matched.handlers);
       return context.finalize(response ?? (await this.notFoundHandler(context)));
     } catch (err) {
+      this.options.onError?.(err, request);
       return context.finalize(await this.errorHandler(err, context));
     }
   };
@@ -367,19 +489,94 @@ export function cors(options: CorsOptions = {}): MiddlewareHandler {
 export function serve(options: ServeOptions): Server {
   const port = options.port ?? 3000;
   const server = createNodeServer(async (req, res) => {
+    const controller = options.abortOnClose ? new AbortController() : undefined;
+    const onClose = () => {
+      if (!res.writableFinished) controller?.abort();
+    };
+    if (controller) res.once("close", onClose);
     try {
-      const request = nodeRequestToFetchRequest(req);
+      const request = nodeRequestToFetchRequest(req, controller?.signal);
       const response = await options.fetch(request);
-      await writeFetchResponse(res, response, req.method?.toUpperCase() === "HEAD");
+      await writeFetchResponse(res, response, req.method?.toUpperCase() === "HEAD", controller?.signal);
     } catch (err) {
+      if (controller?.signal.aborted) {
+        res.destroy();
+        return;
+      }
       const message = err instanceof Error ? err.message : "Internal Server Error";
-      res.statusCode = 500;
+      res.statusCode = err instanceof BadRequestError ? 400 : 500;
       res.setHeader("Content-Type", "text/plain; charset=UTF-8");
       res.end(message);
+    } finally {
+      if (controller) {
+        if (!res.writableEnded) controller.abort();
+        res.off("close", onClose);
+      }
     }
   });
-  server.listen(port, options.hostname);
+  server.listen(port, options.hostname ?? "127.0.0.1");
+  const upgrade = options.upgrade;
+  /** Upgraded sockets leave the HTTP server's connection list, so shutdown closes them here. */
+  const upgraded = new Set<Duplex>();
+  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    if (!upgrade) {
+      socket.end("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    upgraded.add(socket);
+    socket.once("close", () => upgraded.delete(socket));
+    try {
+      upgrade(request, socket, head);
+    } catch {
+      socket.destroy();
+    }
+  });
+  const close = server.close.bind(server);
+  server.close = ((callback?: (error?: Error) => void) => {
+    for (const socket of upgraded) socket.destroy();
+    upgraded.clear();
+    return close(callback);
+  }) as typeof server.close;
   return server;
+}
+
+/**
+ * Rejects with an EADDRINUSE error when something already accepts connections on the address a listener is about to
+ * bind. Await it before `serve`: macOS lets a specific address bind a port another process holds on the wildcard
+ * address. The other process sees one short connection.
+ */
+export async function assertPortFree(hostname: string | undefined, port: number): Promise<void> {
+  const host = hostname ?? "127.0.0.1";
+  if (port === 0 || host === "0.0.0.0" || host === "::") return;
+  const address = isIP(host)
+    ? host
+    : await lookup(host).then(
+        (r) => r.address,
+        () => undefined,
+      );
+  if (!address) return;
+  const taken = await new Promise<boolean>((resolve) => {
+    try {
+      const socket = connect({ host: address, port, timeout: 300 });
+      const settle = (value: boolean) => {
+        socket.destroy();
+        resolve(value);
+      };
+      socket.once("connect", () => settle(true));
+      socket.once("timeout", () => settle(false));
+      socket.once("error", () => settle(false));
+    } catch {
+      resolve(false);
+    }
+  });
+  if (!taken) return;
+  throw Object.assign(new Error(`listen EADDRINUSE: address already in use ${address}:${port}`), {
+    code: "EADDRINUSE",
+    errno: -48,
+    syscall: "listen",
+    address,
+    port,
+  });
 }
 
 function compilePath(pattern: string): CompiledPath {
@@ -387,10 +584,16 @@ function compilePath(pattern: string): CompiledPath {
     return { pattern, regex: /^.*$/, paramNames: [] };
   }
 
+  const prefix = pattern.endsWith("/*");
+  const body = prefix ? pattern.slice(0, -2) : pattern;
   const paramNames: string[] = [];
   let source = "^";
-  for (let i = 0; i < pattern.length; i++) {
-    const char = pattern[i];
+  for (let i = 0; i < body.length; i++) {
+    const char = body[i];
+    if (char === "*" && body[i - 1] === "/" && (i + 1 === body.length || body[i + 1] === "/")) {
+      source += "[^/]+";
+      continue;
+    }
     if (char !== ":") {
       source += escapeRegex(char);
       continue;
@@ -398,24 +601,24 @@ function compilePath(pattern: string): CompiledPath {
 
     let name = "";
     i++;
-    while (i < pattern.length && /[A-Za-z0-9_]/.test(pattern[i])) {
-      name += pattern[i];
+    while (i < body.length && /[A-Za-z0-9_]/.test(body[i])) {
+      name += body[i];
       i++;
     }
     i--;
     paramNames.push(name);
 
-    if (pattern[i + 1] === "{") {
-      const close = pattern.indexOf("}", i + 2);
+    if (body[i + 1] === "{") {
+      const close = body.indexOf("}", i + 2);
       if (close < 0) throw new Error(`Invalid route pattern: ${pattern}`);
-      const expr = pattern.slice(i + 2, close);
+      const expr = body.slice(i + 2, close);
       source += `(${expr})`;
       i = close;
     } else {
       source += "([^/]+)";
     }
   }
-  source += "$";
+  source += prefix ? "(?:/.*)?$" : "$";
   return { pattern, regex: new RegExp(source), paramNames };
 }
 
@@ -439,11 +642,6 @@ function decodePathParam(value: string): string {
 
 function escapeRegex(value: string): string {
   return value.replace(/[|\\{}()[\]^$+*?.]/g, "\\$&");
-}
-
-function hasHeaders(headers: Headers): boolean {
-  for (const _ of headers) return true;
-  return false;
 }
 
 function defaultContentType(headers: HeadersInit | undefined, contentType: string): Headers {
@@ -473,9 +671,44 @@ function appendBodyValue<T>(target: Record<string, T | T[]>, key: string, value:
   }
 }
 
-function nodeRequestToFetchRequest(req: IncomingMessage): Request {
-  const host = req.headers.host ?? "localhost";
-  const url = new URL(req.url ?? "/", `http://${host}`);
+class BadRequestError extends Error {}
+
+class InvalidHostError extends BadRequestError {
+  constructor() {
+    super("Invalid Host header");
+  }
+}
+
+function hostAuthority(host: string): string {
+  if (/[\s/?#@\\]/.test(host)) throw new InvalidHostError();
+  try {
+    new URL(`http://${host}`);
+  } catch {
+    throw new InvalidHostError();
+  }
+  return host;
+}
+
+function requestUrl(rawTarget: string, host: string): URL {
+  if (!rawTarget.startsWith("/") || rawTarget.startsWith("//") || rawTarget.startsWith("/\\")) {
+    throw new BadRequestError("Invalid request target");
+  }
+  const base = new URL(`http://${host}`);
+  let url: URL;
+  try {
+    url = new URL(rawTarget, base);
+  } catch {
+    throw new BadRequestError("Invalid request target");
+  }
+  if (url.origin !== base.origin) {
+    throw new BadRequestError("Invalid request target");
+  }
+  return url;
+}
+
+function nodeRequestToFetchRequest(req: IncomingMessage, signal?: AbortSignal): Request {
+  const host = hostAuthority(req.headers.host ?? "localhost");
+  const url = requestUrl(req.url ?? "/", host);
   const headers = new Headers();
   for (const [key, value] of Object.entries(req.headers)) {
     if (value == null) continue;
@@ -492,11 +725,17 @@ function nodeRequestToFetchRequest(req: IncomingMessage): Request {
     method,
     headers,
     body: hasBody ? (req as unknown as BodyInit) : undefined,
+    signal,
     duplex: "half",
   } as RequestInit & { duplex: string });
 }
 
-async function writeFetchResponse(res: ServerResponse, response: Response, headOnly: boolean): Promise<void> {
+async function writeFetchResponse(
+  res: ServerResponse,
+  response: Response,
+  headOnly: boolean,
+  signal?: AbortSignal,
+): Promise<void> {
   res.statusCode = response.status;
   res.statusMessage = response.statusText;
 
@@ -510,22 +749,71 @@ async function writeFetchResponse(res: ServerResponse, response: Response, headO
     res.setHeader("Set-Cookie", cookies);
   }
 
+  if (headOnly && response.body) void response.body.cancel().catch(() => {});
   if (headOnly || !response.body) {
     res.end();
     return;
   }
 
   const reader = response.body.getReader();
+  let aborted = signal?.aborted === true;
+  if (aborted) void reader.cancel().catch(() => {});
+  const onAbort = () => {
+    aborted = true;
+    void reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
   try {
-    while (true) {
+    while (!aborted) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (!res.write(value)) {
-        await new Promise<void>((resolve) => res.once("drain", resolve));
-      }
+      if (aborted) break;
+      const pending = writeChunk(res, value, signal);
+      if (pending) await pending;
+    }
+    if (aborted) {
+      res.destroy();
+      return;
     }
     res.end();
   } catch (err) {
-    res.destroy(err instanceof Error ? err : undefined);
+    void reader.cancel().catch(() => {});
+    destroyAfterFlush(res, err instanceof Error ? err : undefined);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
   }
+}
+
+/** Destroys the response once everything already written, headers included, has been handed to the socket. */
+function destroyAfterFlush(res: ServerResponse, err?: Error): void {
+  if (res.destroyed) return;
+  res.write("", () => res.destroy(err));
+}
+
+function writeChunk(res: ServerResponse, chunk: Uint8Array, signal?: AbortSignal): Promise<void> | undefined {
+  if (signal?.aborted) return undefined;
+  if (res.destroyed) throw new Error("Response closed before write");
+  if (res.write(chunk)) return undefined;
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      res.off("drain", onDrain);
+      res.off("close", onClose);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onDrain = () => {
+      cleanup();
+      resolve();
+    };
+    const onClose = () => {
+      cleanup();
+      reject(new Error("Response closed before drain"));
+    };
+    const onAbort = () => {
+      cleanup();
+      resolve();
+    };
+    res.once("drain", onDrain);
+    res.once("close", onClose);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }

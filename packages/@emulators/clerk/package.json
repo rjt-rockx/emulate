@@ -1,6 +1,6 @@
 {
   "name": "@emulators/clerk",
-  "version": "0.7.0",
+  "version": "0.16.0",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -24,13 +24,16 @@
     "access": "public"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
     "build": "tsup --clean",
-    "dev": "tsup --watch",
+    "dev": "tsup --watch src",
     "test": "vitest run",
-    "clean": "rm -rf dist .turbo"
+    "clean": "rm -rf dist .turbo",
+    "prepack": "node ../../../scripts/prepare-package.mjs"
   },
   "dependencies": {
     "@emulators/core": "workspace:*",
@@ -38,7 +41,7 @@
   },
   "devDependencies": {
     "tsup": "^8",
-    "typescript": "^5.7",
+    "typescript": "^7.0.2",
     "vitest": "^4.1.0"
   }
 }

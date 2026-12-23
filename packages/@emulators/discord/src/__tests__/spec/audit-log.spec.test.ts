@@ -115,7 +115,9 @@ describe("audit-log.mdx — changes key omitted when empty", () => {
     const { guildId, developerSnowflake } = ids(store);
     const ds = getDiscordStore(store);
     // Ensure developer is a member.
-    const alreadyMember = ds.members.findBy("guild_snowflake", guildId).some((m: DiscordGuildMember) => m.user_snowflake === developerSnowflake);
+    const alreadyMember = ds.members
+      .findBy("guild_snowflake", guildId)
+      .some((m: DiscordGuildMember) => m.user_snowflake === developerSnowflake);
     if (!alreadyMember) {
       addGuildMember(ds, guildId, developerSnowflake, {});
     }
@@ -181,15 +183,23 @@ describe("audit-log.mdx — Audit Log Events emitted by endpoints", () => {
     const { guildId, developerSnowflake } = ids(store);
     const ds = getDiscordStore(store);
     // Ensure the developer is a member before kicking.
-    const already = ds.members.findBy("guild_snowflake", guildId).some((m: DiscordGuildMember) => m.user_snowflake === developerSnowflake);
+    const already = ds.members
+      .findBy("guild_snowflake", guildId)
+      .some((m: DiscordGuildMember) => m.user_snowflake === developerSnowflake);
     if (!already) {
       ds.members.insert({
         guild_snowflake: guildId,
         user_snowflake: developerSnowflake,
-        nick: null, avatar: null, role_snowflakes: [],
+        nick: null,
+        avatar: null,
+        role_snowflakes: [],
         joined_at: new Date().toISOString(),
-        premium_since: null, deaf: false, mute: false,
-        pending: false, communication_disabled_until: null, flags: 0,
+        premium_since: null,
+        deaf: false,
+        mute: false,
+        pending: false,
+        communication_disabled_until: null,
+        flags: 0,
       });
     }
     await app.request(api(`/guilds/${guildId}/members/${developerSnowflake}`), {
@@ -290,15 +300,23 @@ describe("audit-log.mdx — Audit Log Events emitted by endpoints", () => {
     });
     const role = (await roleRes.json()) as { id: string };
     // Ensure developer is a member.
-    const already = ds.members.findBy("guild_snowflake", guildId).some((m: DiscordGuildMember) => m.user_snowflake === developerSnowflake);
+    const already = ds.members
+      .findBy("guild_snowflake", guildId)
+      .some((m: DiscordGuildMember) => m.user_snowflake === developerSnowflake);
     if (!already) {
       ds.members.insert({
         guild_snowflake: guildId,
         user_snowflake: developerSnowflake,
-        nick: null, avatar: null, role_snowflakes: [],
+        nick: null,
+        avatar: null,
+        role_snowflakes: [],
         joined_at: new Date().toISOString(),
-        premium_since: null, deaf: false, mute: false,
-        pending: false, communication_disabled_until: null, flags: 0,
+        premium_since: null,
+        deaf: false,
+        mute: false,
+        pending: false,
+        communication_disabled_until: null,
+        flags: 0,
       });
     }
     // Assign the role.
@@ -421,7 +439,9 @@ describe("audit-log.mdx — Get Guild Audit Log query filters", () => {
       headers: botHeaders(),
       body: JSON.stringify({ name: "User Filter Test" }),
     });
-    const res = await app.request(api(`/guilds/${guildId}/audit-logs?user_id=${botSnowflake}`), { headers: botHeaders() });
+    const res = await app.request(api(`/guilds/${guildId}/audit-logs?user_id=${botSnowflake}`), {
+      headers: botHeaders(),
+    });
     const body = await json<{ audit_log_entries: Array<{ user_id: string }> }>(res);
     for (const entry of body.audit_log_entries) {
       expect(entry.user_id).toBe(botSnowflake);
@@ -529,7 +549,9 @@ describe("audit-log.mdx — Hydrated entity arrays", () => {
     const ds = getDiscordStore(store);
     const developer = ds.users.findOneBy("username", "developer")!;
     // Ensure the developer is a member.
-    const alreadyMember = ds.members.findBy("guild_snowflake", guildId).some((m: DiscordGuildMember) => m.user_snowflake === developer.snowflake);
+    const alreadyMember = ds.members
+      .findBy("guild_snowflake", guildId)
+      .some((m: DiscordGuildMember) => m.user_snowflake === developer.snowflake);
     if (!alreadyMember) {
       ds.members.insert({
         guild_snowflake: guildId,

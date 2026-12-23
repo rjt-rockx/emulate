@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { LinearClient } from "@linear/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Hono, Store, WebhookDispatcher, authMiddleware, type TokenMap } from "@emulators/core";
-import { getLinearStore, linearPlugin, seedFromConfig } from "../index.js";
+import { getLinearStore, linearPlugin, seedFromConfig, type LinearIssue } from "../index.js";
 
 const base = "http://localhost:4300";
 
@@ -60,6 +60,72 @@ describe("Linear emulator", () => {
     expect(body.data.teams.nodes[0].key).toBe("ENG");
     expect(body.data.issues.nodes[0].identifier).toBe("ENG-1");
     expect(body.data.issues.nodes[0].comments.nodes[0].body).toContain("seeded");
+  });
+
+  it("returns priority labels for issue queries and mutations", async () => {
+    seedFromConfig(store, base, {
+      issues: [
+        { team: "ENG", title: "No priority issue", priority: 0 },
+        { team: "ENG", title: "Urgent issue", priority: 1 },
+        { team: "ENG", title: "High priority issue", priority: 2 },
+        { team: "ENG", title: "Medium priority issue", priority: 3 },
+        { team: "ENG", title: "Low priority issue", priority: 4 },
+      ],
+    });
+
+    const queryRes = await gql(app, `query { issues { nodes { title priority priorityLabel } } }`);
+    expect(queryRes.status).toBe(200);
+    const queryBody = (await queryRes.json()) as any;
+    expect(queryBody.errors).toBeUndefined();
+    expect(
+      Object.fromEntries(
+        queryBody.data.issues.nodes
+          .filter((issue: { title: string }) => issue.title.endsWith("issue"))
+          .map((issue: { title: string; priorityLabel: string }) => [issue.title, issue.priorityLabel]),
+      ),
+    ).toEqual({
+      "No priority issue": "No priority",
+      "Urgent issue": "Urgent",
+      "High priority issue": "High",
+      "Medium priority issue": "Medium",
+      "Low priority issue": "Low",
+    });
+
+    const team = getLinearStore(store).teams.findOneBy("key", "ENG")!;
+    const mutationRes = await gql(
+      app,
+      `mutation CreateIssue($input: IssueCreateInput!) {
+        issueCreate(input: $input) {
+          success
+          issue { priority priorityLabel }
+        }
+      }`,
+      { input: { teamId: team.linear_id, title: "Created without priority" } },
+    );
+    expect(mutationRes.status).toBe(200);
+    const mutationBody = (await mutationRes.json()) as any;
+    expect(mutationBody.errors).toBeUndefined();
+    expect(mutationBody.data.issueCreate.issue).toEqual({ priority: 0, priorityLabel: "No priority" });
+
+    const linearStore = getLinearStore(store);
+    const fractionalIssue = linearStore.issues.findOneBy("title", "High priority issue")!;
+    const outOfRangeIssue = linearStore.issues.findOneBy("title", "Low priority issue")!;
+    linearStore.issues.update(fractionalIssue.id, { priority: 2.5 as LinearIssue["priority"] });
+    linearStore.issues.update(outOfRangeIssue.id, { priority: 10 as LinearIssue["priority"] });
+
+    const irregularRes = await gql(
+      app,
+      `query {
+        fractional: issue(id: "${fractionalIssue.linear_id}") { priorityLabel }
+        outOfRange: issue(id: "${outOfRangeIssue.linear_id}") { priorityLabel }
+      }`,
+    );
+    const irregularBody = (await irregularRes.json()) as any;
+    expect(irregularBody.errors).toBeUndefined();
+    expect(irregularBody.data).toEqual({
+      fractional: { priorityLabel: "Medium" },
+      outOfRange: { priorityLabel: "No priority" },
+    });
   });
 
   it("creates issues and comments that can be read back", async () => {
@@ -912,6 +978,123 @@ describe("Linear emulator", () => {
     expect(deliveries[0].headers["Linear-Signature"]).toBeDefined();
   });
 
+  it("includes actor.type in entity webhook payloads and signs the final payload", async () => {
+    const secret = "test-secret";
+    const captured: Array<{ headers: Record<string, string>; body: string }> = [];
+    globalThis.fetch = async (_input, init) => {
+      captured.push({ headers: init?.headers as Record<string, string>, body: String(init?.body) });
+      return new Response(null, { status: 200 });
+    };
+    seedFromConfig(store, base, {
+      webhooks: [
+        {
+          label: "Local receiver",
+          url: "http://127.0.0.1:1/linear",
+          resource_types: ["Issue"],
+          all_public_teams: true,
+          secret,
+        },
+      ],
+    });
+    const team = getLinearStore(store).teams.findOneBy("key", "ENG")!;
+
+    const created = await gql(
+      app,
+      `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id } } }`,
+      { input: { teamId: team.linear_id, title: "Broken checkout" } },
+    );
+    expect(created.status).toBe(200);
+    const issueId = ((await created.json()) as any).data.issueCreate.issue.id;
+
+    const updated = await gql(
+      app,
+      `mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }`,
+      { id: issueId, input: { title: "Checkout restored" } },
+    );
+    expect(updated.status).toBe(200);
+
+    expect(captured).toHaveLength(2);
+    for (const { headers, body } of captured) {
+      const payload = JSON.parse(body) as any;
+      expect(payload.actor).toMatchObject({
+        id: expect.any(String),
+        type: "user",
+        name: expect.any(String),
+        displayName: expect.any(String),
+        email: expect.any(String),
+      });
+      expect(headers["Linear-Signature"]).toBe(createHmac("sha256", secret).update(body).digest("hex"));
+    }
+  });
+
+  it("includes actor.type on every entity webhook emitter", async () => {
+    const captured: Array<Record<string, any>> = [];
+    globalThis.fetch = async (_input, init) => {
+      captured.push(JSON.parse(String(init?.body)));
+      return new Response(null, { status: 200 });
+    };
+    seedFromConfig(store, base, {
+      webhooks: [
+        {
+          label: "All entity events",
+          url: "http://127.0.0.1:1/linear",
+          resource_types: ["*"],
+          all_public_teams: true,
+        },
+      ],
+    });
+    const team = getLinearStore(store).teams.findOneBy("key", "ENG")!;
+
+    const created = await gql(
+      app,
+      `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id } } }`,
+      { input: { teamId: team.linear_id, title: "Webhook coverage" } },
+    );
+    const issueId = ((await created.json()) as any).data.issueCreate.issue.id;
+    await gql(
+      app,
+      `mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }`,
+      { id: issueId, input: { priority: 1 } },
+    );
+    const commented = await gql(
+      app,
+      `mutation($input: CommentCreateInput!) { commentCreate(input: $input) { comment { id } } }`,
+      { input: { issueId, body: "Webhook comment" } },
+    );
+    const commentId = ((await commented.json()) as any).data.commentCreate.comment.id;
+    await gql(
+      app,
+      `mutation($id: String!, $input: CommentUpdateInput!) { commentUpdate(id: $id, input: $input) { success } }`,
+      { id: commentId, input: { body: "Webhook comment edited" } },
+    );
+    await gql(app, `mutation($id: String!) { commentDelete(id: $id) { success } }`, { id: commentId });
+    const labeled = await gql(
+      app,
+      `mutation($input: IssueLabelCreateInput!) { issueLabelCreate(input: $input) { issueLabel { id } } }`,
+      { input: { teamId: team.linear_id, name: "Webhook label" } },
+    );
+    const labelId = ((await labeled.json()) as any).data.issueLabelCreate.issueLabel.id;
+    await gql(
+      app,
+      `mutation($id: String!, $input: IssueLabelUpdateInput!) { issueLabelUpdate(id: $id, input: $input) { success } }`,
+      { id: labelId, input: { name: "Webhook label edited" } },
+    );
+    await gql(app, `mutation($id: String!) { issueLabelDelete(id: $id) { success } }`, { id: labelId });
+    await gql(app, `mutation($id: String!) { issueDelete(id: $id) { success } }`, { id: issueId });
+
+    expect(captured).toHaveLength(9);
+    expect(new Set(captured.map((payload) => payload.type))).toEqual(new Set(["Issue", "Comment", "IssueLabel"]));
+    for (const payload of captured) {
+      expect(payload.actor).toMatchObject({
+        id: expect.any(String),
+        type: "user",
+        name: expect.any(String),
+        displayName: expect.any(String),
+        email: expect.any(String),
+      });
+    }
+  });
+
   it("stores webhook deliveries for issue label mutations", async () => {
     seedFromConfig(store, base, {
       webhooks: [
@@ -954,7 +1137,69 @@ describe("Linear emulator", () => {
     expect(deliveries).toHaveLength(2);
     expect(deliveries.map((delivery) => delivery.event)).toEqual(["Issue", "Issue"]);
     expect(deliveries.map((delivery) => delivery.action)).toEqual(["update", "update"]);
-    expect((deliveries[0].payload as any).updatedFrom.labels).toEqual([{ id: bug.linear_id, name: "Bug" }]);
+    expect((deliveries[0].payload as any).updatedFrom.labelIds).toEqual([bug.linear_id]);
+    expect((deliveries[1].payload as any).updatedFrom.labelIds).toEqual([bug.linear_id, feature.linear_id]);
+  });
+
+  it("sends Linear-Timestamp, the issue's state, and only the changed properties in updatedFrom", async () => {
+    seedFromConfig(store, base, {
+      webhooks: [
+        {
+          label: "Local receiver",
+          url: "http://127.0.0.1:1/linear",
+          resource_types: ["Issue"],
+          all_public_teams: true,
+          secret: "local-secret",
+        },
+      ],
+    });
+    const linearStore = getLinearStore(store);
+    const team = linearStore.teams.findOneBy("key", "ENG")!;
+    const done = linearStore.workflowStates.findBy("team_id", team.linear_id).find((state) => state.name === "Done")!;
+    const created = (await (
+      await gql(app, `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id } } }`, {
+        input: { teamId: team.linear_id, title: "Close me" },
+      })
+    ).json()) as any;
+    const issueId = created.data.issueCreate.issue.id;
+    const before = linearStore.issues.findOneBy("linear_id", issueId)!;
+
+    const res = await gql(
+      app,
+      `mutation($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success } }`,
+      { id: issueId, input: { stateId: done.linear_id } },
+    );
+    expect(res.status).toBe(200);
+
+    const [createDelivery, updateDelivery] = linearStore.webhookDeliveries.all();
+    for (const delivery of [createDelivery!, updateDelivery!]) {
+      expect(delivery.headers["Linear-Timestamp"]).toBe(String((delivery.payload as any).webhookTimestamp));
+    }
+    const payload = updateDelivery!.payload as any;
+    expect(payload.data.state).toEqual({ id: done.linear_id, name: "Done", type: "completed", color: "#5e6ad2" });
+    expect(payload.data.stateId).toBe(done.linear_id);
+    expect(Object.keys(payload.updatedFrom).sort()).toEqual(["completedAt", "stateId", "updatedAt"]);
+    expect(payload.updatedFrom.stateId).toBe(before.state_id);
+    expect(payload.updatedFrom.completedAt).toBeNull();
+    expect(payload.updatedFrom.updatedAt).toBe(before.updated_at);
+    expect((createDelivery!.payload as any).updatedFrom).toBeUndefined();
+  });
+
+  it("exposes workflow state colors, seeded or defaulted by type", async () => {
+    seedFromConfig(store, base, {
+      teams: [
+        {
+          key: "OPS",
+          name: "Ops",
+          states: [{ name: "Queued", type: "unstarted", color: "#123456" }, { name: "Shipped" }],
+        },
+      ],
+    });
+    const res = await gql(app, `{ workflowStates { nodes { name color } } }`);
+    const nodes = ((await res.json()) as any).data.workflowStates.nodes as Array<{ name: string; color: string }>;
+    expect(nodes.find((state) => state.name === "Queued")?.color).toBe("#123456");
+    expect(nodes.find((state) => state.name === "Shipped")?.color).toBe("#e2e2e2");
+    expect(nodes.find((state) => state.name === "In Progress")?.color).toBe("#f2c94c");
   });
 
   it("does not send all public team webhooks for private team events", async () => {

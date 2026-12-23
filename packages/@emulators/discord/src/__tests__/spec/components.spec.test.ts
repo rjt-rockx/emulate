@@ -116,7 +116,9 @@ describe("components.mdx — Component types (v1)", () => {
       ],
     });
     expect(res.status).toBe(200);
-    const msg = await json<{ components: Array<{ type: number; components: Array<{ type: number; options: unknown[] }> }> }>(res);
+    const msg = await json<{
+      components: Array<{ type: number; components: Array<{ type: number; options: unknown[] }> }>;
+    }>(res);
     expect(msg.components[0]!.components[0]!.type).toBe(3);
     expect(msg.components[0]!.components[0]!.options.length).toBe(2);
   });
@@ -126,9 +128,7 @@ describe("components.mdx — Component types (v1)", () => {
     const { channel } = ids(store);
     const res = await sendMessage(app, channel, {
       content: "link",
-      components: [
-        { type: 1, components: [{ type: 2, style: 5, label: "Visit", url: "https://discord.com" }] },
-      ],
+      components: [{ type: 1, components: [{ type: 2, style: 5, label: "Visit", url: "https://discord.com" }] }],
     });
     expect(res.status).toBe(200);
     const msg = await json<{ components: Array<{ components: Array<{ url: string }> }> }>(res);
@@ -142,9 +142,7 @@ describe("components.mdx — custom_id limits (1-100 characters)", () => {
     const { channel } = ids(store);
     const res = await sendMessage(app, channel, {
       content: "test",
-      components: [
-        { type: 1, components: [{ type: 2, style: 1, label: "X", custom_id: "x".repeat(100) }] },
-      ],
+      components: [{ type: 1, components: [{ type: 2, style: 1, label: "X", custom_id: "x".repeat(100) }] }],
     });
     expect(res.status).toBe(200);
     const msg = await json<{ components: Array<{ components: Array<{ custom_id: string }> }> }>(res);
@@ -156,9 +154,7 @@ describe("components.mdx — custom_id limits (1-100 characters)", () => {
     const { channel } = ids(store);
     const res = await sendMessage(app, channel, {
       content: "test",
-      components: [
-        { type: 1, components: [{ type: 2, style: 1, label: "X", custom_id: "x".repeat(101) }] },
-      ],
+      components: [{ type: 1, components: [{ type: 2, style: 1, label: "X", custom_id: "x".repeat(101) }] }],
     });
     expect(res.status).toBe(400);
     expect((await json<{ code: number }>(res)).code).toBe(50035);
@@ -171,9 +167,7 @@ describe("components.mdx — Button validation", () => {
     const { channel } = ids(store);
     const res = await sendMessage(app, channel, {
       content: "test",
-      components: [
-        { type: 1, components: [{ type: 2, style: 1, label: "L".repeat(81), custom_id: "btn" }] },
-      ],
+      components: [{ type: 1, components: [{ type: 2, style: 1, label: "L".repeat(81), custom_id: "btn" }] }],
     });
     expect(res.status).toBe(400);
     expect((await json<{ code: number }>(res)).code).toBe(50035);
@@ -197,9 +191,7 @@ describe("components.mdx — Button validation", () => {
     const { channel } = ids(store);
     const res = await sendMessage(app, channel, {
       content: "test",
-      components: [
-        { type: 1, components: [{ type: 2, style: 1, label: "Click" }] },
-      ],
+      components: [{ type: 1, components: [{ type: 2, style: 1, label: "Click" }] }],
     });
     expect(res.status).toBe(400);
     expect((await json<{ code: number }>(res)).code).toBe(50035);
@@ -210,9 +202,7 @@ describe("components.mdx — Button validation", () => {
     const { channel } = ids(store);
     const res = await sendMessage(app, channel, {
       content: "test",
-      components: [
-        { type: 1, components: [{ type: 2, style: 5, label: "Visit", custom_id: "btn" }] },
-      ],
+      components: [{ type: 1, components: [{ type: 2, style: 5, label: "Visit", custom_id: "btn" }] }],
     });
     expect(res.status).toBe(400);
     expect((await json<{ code: number }>(res)).code).toBe(50035);
@@ -382,9 +372,7 @@ describe("components.mdx — C5: modal-only types forbidden in message action ro
       components: [
         {
           type: 1,
-          components: [
-            { type: 4, custom_id: "text_input", style: 1, label: "Name" },
-          ],
+          components: [{ type: 4, custom_id: "text_input", style: 1, label: "Name" }],
         },
       ],
     });
@@ -399,9 +387,7 @@ describe("components.mdx — C6: premium button (style 6)", () => {
     const { channel } = ids(store);
     const res = await sendMessage(app, channel, {
       content: "premium button no sku",
-      components: [
-        { type: 1, components: [{ type: 2, style: 6 }] },
-      ],
+      components: [{ type: 1, components: [{ type: 2, style: 6 }] }],
     });
     expect(res.status).toBe(400);
     expect((await json<{ code: number }>(res)).code).toBe(50035);
@@ -412,9 +398,7 @@ describe("components.mdx — C6: premium button (style 6)", () => {
     const { channel } = ids(store);
     const res = await sendMessage(app, channel, {
       content: "premium button ok",
-      components: [
-        { type: 1, components: [{ type: 2, style: 6, sku_id: "1234567890123456789" }] },
-      ],
+      components: [{ type: 1, components: [{ type: 2, style: 6, sku_id: "1234567890123456789" }] }],
     });
     expect(res.status).toBe(200);
   });
@@ -424,9 +408,7 @@ describe("components.mdx — C6: premium button (style 6)", () => {
     const { channel } = ids(store);
     const res = await sendMessage(app, channel, {
       content: "premium button with custom_id",
-      components: [
-        { type: 1, components: [{ type: 2, style: 6, sku_id: "1234567890123456789", custom_id: "bad" }] },
-      ],
+      components: [{ type: 1, components: [{ type: 2, style: 6, sku_id: "1234567890123456789", custom_id: "bad" }] }],
     });
     expect(res.status).toBe(400);
     expect((await json<{ code: number }>(res)).code).toBe(50035);
@@ -471,9 +453,7 @@ describe("components.mdx — Modal interaction (callback type 9)", () => {
         data: {
           custom_id: "feedback_modal",
           title: "Share Feedback",
-          components: [
-            { type: 18, label: "Your name", component: { type: 4, custom_id: "name", style: 1 } },
-          ],
+          components: [{ type: 18, label: "Your name", component: { type: 4, custom_id: "name", style: 1 } }],
         },
       }),
     });

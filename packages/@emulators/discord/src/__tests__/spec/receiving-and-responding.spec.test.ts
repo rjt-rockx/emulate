@@ -72,7 +72,12 @@ describe("receiving-and-responding.mdx — Interaction object & types", () => {
     const { app, store } = createDiscordTestApp();
     const { channel } = ctx(store);
     const t = await trigger(app, { type: 2, commandName: "ping", channelSnowflake: channel });
-    const p = t.interaction as { member?: { user?: { id: string } }; guild_id?: string; context: number; guild_locale?: string };
+    const p = t.interaction as {
+      member?: { user?: { id: string } };
+      guild_id?: string;
+      context: number;
+      guild_locale?: string;
+    };
     expect(p.guild_id).toBeTruthy();
     expect(p.member?.user?.id).toBeTruthy();
     expect(p.context).toBe(0);
@@ -185,7 +190,13 @@ describe("receiving-and-responding.mdx — Create Interaction Response (callback
     const { app, store } = createDiscordTestApp();
     const { channel } = ctx(store);
     const t = await trigger(app, { type: 2, commandName: "ping", channelSnowflake: channel });
-    const res = await callback(app, t.id, t.token, { type: 4, data: { content: "secret", flags: 64 } }, "?with_response=true");
+    const res = await callback(
+      app,
+      t.id,
+      t.token,
+      { type: 4, data: { content: "secret", flags: 64 } },
+      "?with_response=true",
+    );
     const body = await json<{ interaction: { response_message_ephemeral: boolean } }>(res);
     expect(body.interaction.response_message_ephemeral).toBe(true);
   });
@@ -197,7 +208,9 @@ describe("receiving-and-responding.mdx — Create Interaction Response (callback
     const res = await callback(app, t.id, t.token, { type: 5 });
     expect(res.status).toBe(204);
     // @original now resolves to the loading placeholder message.
-    const original = await app.request(api(`/webhooks/${appId}/${t.token}/messages/@original`), { headers: botHeaders() });
+    const original = await app.request(api(`/webhooks/${appId}/${t.token}/messages/@original`), {
+      headers: botHeaders(),
+    });
     expect(original.status).toBe(200);
     const msg = (await original.json()) as { id: string; flags: number };
     // Loading flag (1 << 7 = 128) is set on the placeholder.
@@ -244,7 +257,13 @@ describe("receiving-and-responding.mdx — Create Interaction Response (callback
       message_reference: null,
       referenced_message_snowflake: null,
     });
-    const t = await trigger(app, { type: 3, customId: "go", componentType: 2, channelSnowflake: channel, messageSnowflake: message.snowflake });
+    const t = await trigger(app, {
+      type: 3,
+      customId: "go",
+      componentType: 2,
+      channelSnowflake: channel,
+      messageSnowflake: message.snowflake,
+    });
     const res = await callback(app, t.id, t.token, { type: 7, data: { content: "after" } });
     expect(res.status).toBe(204);
     expect(ds.messages.findOneBy("snowflake", message.snowflake)!.content).toBe("after");
@@ -275,7 +294,11 @@ describe("receiving-and-responding.mdx — Create Interaction Response (callback
     const t = await trigger(app, { type: 2, commandName: "ping", channelSnowflake: channel });
     const res = await callback(app, t.id, t.token, {
       type: 9,
-      data: { custom_id: "m", title: "Hi", components: [{ type: 18, label: "Name", component: { type: 4, custom_id: "n" } }] },
+      data: {
+        custom_id: "m",
+        title: "Hi",
+        components: [{ type: 18, label: "Name", component: { type: 4, custom_id: "n" } }],
+      },
     });
     expect(res.status).toBe(204);
     expect(ds.messages.findBy("channel_snowflake", channel).length).toBe(before);
@@ -459,7 +482,12 @@ describe("receiving-and-responding.mdx — callback data passthrough & validatio
       app,
       t.id,
       t.token,
-      { type: 4, data: { poll: { question: { text: "Pick" }, answers: [{ poll_media: { text: "A" } }, { poll_media: { text: "B" } }] } } },
+      {
+        type: 4,
+        data: {
+          poll: { question: { text: "Pick" }, answers: [{ poll_media: { text: "A" } }, { poll_media: { text: "B" } }] },
+        },
+      },
       "?with_response=true",
     );
     const body = await json<{ resource: { message: { poll?: { question: { text: string } } } } }>(res);
@@ -527,7 +555,9 @@ describe("receiving-and-responding.mdx — Interaction Callback Resource shape",
     const t = await trigger(app, { type: 2, commandName: "ping", channelSnowflake: channel });
     const res = await callback(app, t.id, t.token, { type: 4, data: { content: "hi" } }, "?with_response=true");
     expect(res.status).toBe(200);
-    const body = await json<{ resource: { type: number; message?: { content: string }; activity_instance?: unknown } }>(res);
+    const body = await json<{ resource: { type: number; message?: { content: string }; activity_instance?: unknown } }>(
+      res,
+    );
     expect(body.resource.type).toBe(4);
     expect(body.resource.message?.content).toBe("hi");
     expect(body.resource.activity_instance).toBeUndefined();
@@ -618,9 +648,11 @@ describe("receiving-and-responding.mdx — @original and followup messages", () 
     // No additional message was created.
     expect(ds.messages.findBy("channel_snowflake", channel).length).toBe(countAfterDefer);
     // The Loading flag (1<<7 = 128) must be cleared on the edited message.
-    expect((msg.flags & 128)).toBe(0);
+    expect(msg.flags & 128).toBe(0);
     // @original still resolves to the same (now-updated) message.
-    const originalRes = await app.request(api(`/webhooks/${appId}/${t.token}/messages/@original`), { headers: botHeaders() });
+    const originalRes = await app.request(api(`/webhooks/${appId}/${t.token}/messages/@original`), {
+      headers: botHeaders(),
+    });
     expect(((await originalRes.json()) as { content: string }).content).toBe("resolved content");
   });
 
@@ -645,7 +677,9 @@ describe("receiving-and-responding.mdx — @original and followup messages", () 
     expect(edit.status).toBe(200);
     expect(((await edit.json()) as { content: string }).content).toBe("f2");
 
-    const get = await app.request(api(`/webhooks/${appId}/${t.token}/messages/${followup.id}`), { headers: botHeaders() });
+    const get = await app.request(api(`/webhooks/${appId}/${t.token}/messages/${followup.id}`), {
+      headers: botHeaders(),
+    });
     expect(get.status).toBe(200);
 
     const del = await app.request(api(`/webhooks/${appId}/${t.token}/messages/${followup.id}`), {

@@ -52,7 +52,10 @@ describe("user.mdx — User object", () => {
 
   it("@me exposes the email-scope and self-only fields (email/verified/mfa_enabled/flags/premium_type/locale)", async () => {
     const { app } = createDiscordTestApp();
-    const u = (await (await app.request(api("/users/@me"), { headers: botHeaders() })).json()) as Record<string, unknown>;
+    const u = (await (await app.request(api("/users/@me"), { headers: botHeaders() })).json()) as Record<
+      string,
+      unknown
+    >;
     expect("email" in u).toBe(true);
     expect("verified" in u).toBe(true);
     expect("mfa_enabled" in u).toBe(true);

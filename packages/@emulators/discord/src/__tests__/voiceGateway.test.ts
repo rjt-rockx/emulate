@@ -56,14 +56,24 @@ describe("voice gateway handshake", () => {
     expect(hello.op).toBe(VoiceOpcodes.Hello);
     expect((hello.d as { heartbeat_interval: number }).heartbeat_interval).toBeGreaterThan(0);
 
-    ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "abc", token: "voice_tok" } }));
+    ws.send(
+      JSON.stringify({
+        op: VoiceOpcodes.Identify,
+        d: { server_id: "1", user_id: "2", session_id: "abc", token: "voice_tok" },
+      }),
+    );
     const ready = await next();
     expect(ready.op).toBe(VoiceOpcodes.Ready);
     const readyData = ready.d as { ssrc: number; modes: string[]; ip: string };
     expect(readyData.ssrc).toBeGreaterThan(0);
     expect(readyData.modes).toContain("aead_xchacha20_poly1305_rtpsize");
 
-    ws.send(JSON.stringify({ op: VoiceOpcodes.SelectProtocol, d: { protocol: "udp", data: { address: "127.0.0.1", port: 50000, mode: "aead_xchacha20_poly1305_rtpsize" } } }));
+    ws.send(
+      JSON.stringify({
+        op: VoiceOpcodes.SelectProtocol,
+        d: { protocol: "udp", data: { address: "127.0.0.1", port: 50000, mode: "aead_xchacha20_poly1305_rtpsize" } },
+      }),
+    );
     const desc = await next();
     expect(desc.op).toBe(VoiceOpcodes.SessionDescription);
     const descData = desc.d as { mode: string; secret_key: number[] };
@@ -81,7 +91,9 @@ describe("voice gateway handshake", () => {
     const { ws, next } = await connectVoice(`${emu.gatewayUrl}voice?v=4`);
     sockets.push(ws);
     await next(); // Hello
-    ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "abc", token: "t" } }));
+    ws.send(
+      JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "abc", token: "t" } }),
+    );
     const ready = await next();
     const { ssrc, ip, port } = ready.d as { ssrc: number; ip: string; port: number };
     expect(port).toBeGreaterThan(0);
@@ -125,7 +137,12 @@ describe("voice gateway handshake", () => {
       const { ws, next } = await connectVoice(`${emu.gatewayUrl}voice?v=4`);
       sockets.push(ws);
       await next(); // Hello
-      ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "guild-1", user_id: userId, session_id: "s", token: "t" } }));
+      ws.send(
+        JSON.stringify({
+          op: VoiceOpcodes.Identify,
+          d: { server_id: "guild-1", user_id: userId, session_id: "s", token: "t" },
+        }),
+      );
       const ready = await next();
       return { ws, ...(ready.d as { ssrc: number; ip: string; port: number }) };
     };

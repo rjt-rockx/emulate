@@ -16,12 +16,14 @@ describe("discord guild templates", () => {
         method: "POST",
         headers: botHeaders(),
         body: JSON.stringify({ name: "Starter", description: "A starter template" }),
-      })
+      }),
     );
     expect(created.name).toBe("Starter");
     expect(created.source_guild_id).toBe(gid);
 
-    const list = await json<Array<{ code: string }>>(await app.request(api(`/guilds/${gid}/templates`), { headers: botHeaders() }));
+    const list = await json<Array<{ code: string }>>(
+      await app.request(api(`/guilds/${gid}/templates`), { headers: botHeaders() }),
+    );
     expect(list.some((t) => t.code === created.code)).toBe(true);
 
     const got = await app.request(api(`/guilds/templates/${created.code}`), { headers: botHeaders() });
@@ -33,13 +35,16 @@ describe("discord guild templates", () => {
         method: "POST",
         headers: botHeaders(),
         body: JSON.stringify({ name: "My New Server" }),
-      })
+      }),
     );
     expect(newGuild.name).toBe("My New Server");
     expect(getDiscordStore(store).guilds.all().length).toBe(guildsBefore + 1);
     expect((newGuild.channels as unknown[]).length).toBeGreaterThan(0);
 
-    const del = await app.request(api(`/guilds/${gid}/templates/${created.code}`), { method: "DELETE", headers: botHeaders() });
+    const del = await app.request(api(`/guilds/${gid}/templates/${created.code}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(del.status).toBe(200);
     expect(getDiscordStore(store).guildTemplates.findOneBy("code", created.code)).toBeUndefined();
   });

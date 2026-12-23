@@ -46,7 +46,10 @@ export interface RateLimitDecision {
  * (topics/rate-limits.mdx), so it is shared across major ids on the same route.
  */
 function routeBucket(method: string, path: string): { counterKey: string; bucketId: string } {
-  const segments = path.replace(/^\/api\/v\d+/, "").split("/").filter(Boolean);
+  const segments = path
+    .replace(/^\/api\/v\d+/, "")
+    .split("/")
+    .filter(Boolean);
   let major = "";
   const template = segments
     .map((seg, i) => {
@@ -109,10 +112,24 @@ export class RateLimiter {
     this.roll(bucket, now);
 
     if (this.global.count >= this.config.globalLimit) {
-      return { allowed: false, global: true, bucket: bucketHash, limit: this.config.globalLimit, remaining: 0, resetAfterMs: Math.max(0, this.global.resetAt - now) };
+      return {
+        allowed: false,
+        global: true,
+        bucket: bucketHash,
+        limit: this.config.globalLimit,
+        remaining: 0,
+        resetAfterMs: Math.max(0, this.global.resetAt - now),
+      };
     }
     if (bucket.count >= this.config.routeLimit) {
-      return { allowed: false, global: false, bucket: bucketHash, limit: this.config.routeLimit, remaining: 0, resetAfterMs: Math.max(0, bucket.resetAt - now) };
+      return {
+        allowed: false,
+        global: false,
+        bucket: bucketHash,
+        limit: this.config.routeLimit,
+        remaining: 0,
+        resetAfterMs: Math.max(0, bucket.resetAt - now),
+      };
     }
 
     this.global.count += 1;

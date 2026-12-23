@@ -52,7 +52,10 @@ function toAPILobby(lobby: DiscordLobby, ds: DiscordStore): Record<string, unkno
 /** L2: Validate that combined key+value length <= 1000 for metadata. Returns error message or null. */
 function validateMetadataSize(metadata: Record<string, string> | null | undefined): string | null {
   if (!metadata) return null;
-  const total = Object.entries(metadata).reduce((sum, [k, v]) => sum + k.length + (typeof v === "string" ? v.length : String(v).length), 0);
+  const total = Object.entries(metadata).reduce(
+    (sum, [k, v]) => sum + k.length + (typeof v === "string" ? v.length : String(v).length),
+    0,
+  );
   if (total > 1000) return "The total length of all metadata keys and values must not exceed 1000 characters.";
   return null;
 }

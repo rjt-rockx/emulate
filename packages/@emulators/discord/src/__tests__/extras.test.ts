@@ -18,16 +18,29 @@ describe("discord pins", () => {
     const { app, store } = createDiscordTestApp();
     const { channel, bot } = ids(store);
     const ds = getDiscordStore(store);
-    const message = createMessage(ds, { channelSnowflake: channel, guildSnowflake: ds.channels.findOneBy("snowflake", channel)!.guild_snowflake, authorSnowflake: bot, content: "pin me" });
+    const message = createMessage(ds, {
+      channelSnowflake: channel,
+      guildSnowflake: ds.channels.findOneBy("snowflake", channel)!.guild_snowflake,
+      authorSnowflake: bot,
+      content: "pin me",
+    });
 
-    const pinRes = await app.request(api(`/channels/${channel}/pins/${message.snowflake}`), { method: "PUT", headers: botHeaders() });
+    const pinRes = await app.request(api(`/channels/${channel}/pins/${message.snowflake}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     expect(pinRes.status).toBe(204);
     expect(ds.messages.findOneBy("snowflake", message.snowflake)!.pinned).toBe(true);
 
-    const list = await json<Array<{ id: string }>>(await app.request(api(`/channels/${channel}/pins`), { headers: botHeaders() }));
+    const list = await json<Array<{ id: string }>>(
+      await app.request(api(`/channels/${channel}/pins`), { headers: botHeaders() }),
+    );
     expect(list.some((m) => m.id === message.snowflake)).toBe(true);
 
-    const unpin = await app.request(api(`/channels/${channel}/pins/${message.snowflake}`), { method: "DELETE", headers: botHeaders() });
+    const unpin = await app.request(api(`/channels/${channel}/pins/${message.snowflake}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(unpin.status).toBe(204);
     expect(ds.messages.findOneBy("snowflake", message.snowflake)!.pinned).toBe(false);
   });
@@ -48,10 +61,15 @@ describe("discord bans", () => {
     // member removed from the guild
     expect(ds.members.findBy("guild_snowflake", guild).some((m) => m.user_snowflake === developer)).toBe(false);
 
-    const list = await json<Array<{ user: { id: string }; reason: string }>>(await app.request(api(`/guilds/${guild}/bans`), { headers: botHeaders() }));
+    const list = await json<Array<{ user: { id: string }; reason: string }>>(
+      await app.request(api(`/guilds/${guild}/bans`), { headers: botHeaders() }),
+    );
     expect(list.some((b) => b.user.id === developer && b.reason === "spam")).toBe(true);
 
-    const unban = await app.request(api(`/guilds/${guild}/bans/${developer}`), { method: "DELETE", headers: botHeaders() });
+    const unban = await app.request(api(`/guilds/${guild}/bans/${developer}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(unban.status).toBe(204);
     expect(ds.bans.findBy("guild_snowflake", guild).length).toBe(0);
   });
@@ -62,11 +80,13 @@ describe("discord invites", () => {
     const { app, store } = createDiscordTestApp();
     const { channel } = ids(store);
 
-    const created = await json<{ code: string; max_uses: number }>(await app.request(api(`/channels/${channel}/invites`), {
-      method: "POST",
-      headers: botHeaders(),
-      body: JSON.stringify({ max_uses: 5, temporary: true }),
-    }));
+    const created = await json<{ code: string; max_uses: number }>(
+      await app.request(api(`/channels/${channel}/invites`), {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ max_uses: 5, temporary: true }),
+      }),
+    );
     expect(created.code).toBeTruthy();
     expect(created.max_uses).toBe(5);
 

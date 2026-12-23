@@ -7,7 +7,9 @@ export function pollsRoutes(ctx: DiscordRouteContext): void {
 
   // List the users who voted for a given poll answer. Honors `after` and `limit` (1-100, default 25).
   app.get("/api/v:version/channels/:channelId/polls/:messageId/answers/:answerId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const channelId = c.req.param("channelId");
     const messageId = c.req.param("messageId");
     const message = ds.messages.findOneBy("snowflake", messageId);
@@ -33,7 +35,9 @@ export function pollsRoutes(ctx: DiscordRouteContext): void {
 
   // Expire (finalize) a poll.
   app.post("/api/v:version/channels/:channelId/polls/:messageId/expire", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const message = ds.messages.findOneBy("snowflake", c.req.param("messageId"));
     if (!message || !message.poll) return notFound(c);
     // P1: only the poll's author (message author) may end the poll.
@@ -57,7 +61,9 @@ export function pollsRoutes(ctx: DiscordRouteContext): void {
   // Emulator control plane: cast or remove a poll vote (no real client to click), dispatching
   // MESSAGE_POLL_VOTE_ADD / MESSAGE_POLL_VOTE_REMOVE.
   app.post("/__emulate/poll-vote", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const body = (await c.req.json().catch(() => ({}))) as {
       message_id?: string;
       answer_id?: number;

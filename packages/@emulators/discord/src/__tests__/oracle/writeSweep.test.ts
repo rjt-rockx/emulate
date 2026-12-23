@@ -52,7 +52,10 @@ describe("OpenAPI WRITE sweep (POST/PATCH responses)", () => {
       actions: [{ type: 1 }],
     });
     const webhook = await postFull(`/channels/${ids.general}/webhooks`, { name: "ws-hook" });
-    const sound = await postFull(`/guilds/${ids.guild}/soundboard-sounds`, { name: "ws-sound", sound: "data:audio/ogg;base64,AAAA" });
+    const sound = await postFull(`/guilds/${ids.guild}/soundboard-sounds`, {
+      name: "ws-sound",
+      sound: "data:audio/ogg;base64,AAAA",
+    });
     const template = await postFull(`/guilds/${ids.guild}/templates`, { name: "ws-template" });
     const stageChannelId = await postId(`/guilds/${ids.guild}/channels`, { name: "ws-stage", type: 13 });
     // Stickers are created via multipart/form-data (a `file` part), not JSON.
@@ -91,7 +94,14 @@ describe("OpenAPI WRITE sweep (POST/PATCH responses)", () => {
       rejection_reason: null,
       actioned_by_user_snowflake: null,
     });
-    const sku = ds.skus.insert({ snowflake: snowflake(), application_snowflake: ids.app, type: 3, name: "ws-sku", slug: "ws-sku", flags: 0 });
+    const sku = ds.skus.insert({
+      snowflake: snowflake(),
+      application_snowflake: ids.app,
+      type: 3,
+      name: "ws-sku",
+      slug: "ws-sku",
+      flags: 0,
+    });
     const entitlement = ds.entitlements.insert({
       snowflake: snowflake(),
       sku_snowflake: sku.snowflake,
@@ -142,7 +152,11 @@ describe("OpenAPI WRITE sweep (POST/PATCH responses)", () => {
       entitlement_id: entitlement.snowflake,
       interaction_id: interaction.snowflake,
       interaction_token: interaction.token,
-      thread_id: await postId(`/channels/${ids.general}/threads`, { name: "ws-thread", type: 11, auto_archive_duration: 1440 }),
+      thread_id: await postId(`/channels/${ids.general}/threads`, {
+        name: "ws-thread",
+        type: 11,
+        auto_archive_duration: 1440,
+      }),
     };
     // Resolve id-shaped body fields (recipient_id, channel_id, ...) to real ids when we have them.
     const idFor = (field: string): string | undefined => map[field];
@@ -152,7 +166,11 @@ describe("OpenAPI WRITE sweep (POST/PATCH responses)", () => {
     const BODY_OVERRIDES: Record<string, unknown> = {
       "POST /channels/{channel_id}/messages": { content: "oracle sweep" },
       "POST /applications/{application_id}/commands": { name: "sweepcmd", description: "d", type: 1 },
-      "POST /applications/{application_id}/guilds/{guild_id}/commands": { name: "sweepgcmd", description: "d", type: 1 },
+      "POST /applications/{application_id}/guilds/{guild_id}/commands": {
+        name: "sweepgcmd",
+        description: "d",
+        type: 1,
+      },
       "POST /guilds/{guild_id}/auto-moderation/rules": {
         name: "sweep-rule",
         event_type: 1,
@@ -169,7 +187,9 @@ describe("OpenAPI WRITE sweep (POST/PATCH responses)", () => {
         entity_metadata: { location: "x" },
       },
       "POST /stage-instances": { topic: "oracle stage", channel_id: stageChannelId },
-      "POST /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions": { original_scheduled_start_time: startsAt },
+      "POST /guilds/{guild_id}/scheduled-events/{guild_scheduled_event_id}/exceptions": {
+        original_scheduled_start_time: startsAt,
+      },
       "PATCH /guilds/{guild_id}/requests/{request_id}": { action: "APPROVED" },
       "POST /interactions/{interaction_id}/{interaction_token}/callback": { type: 1 },
     };
@@ -202,7 +222,10 @@ describe("OpenAPI WRITE sweep (POST/PATCH responses)", () => {
             body: MULTIPART_OPS[overrideKey](),
           })
         : await (async () => {
-            const body = overrideKey in BODY_OVERRIDES ? BODY_OVERRIDES[overrideKey] : generateRequestBody(op.path, op.method, idFor);
+            const body =
+              overrideKey in BODY_OVERRIDES
+                ? BODY_OVERRIDES[overrideKey]
+                : generateRequestBody(op.path, op.method, idFor);
             return app.request(api(concrete), {
               method: op.method,
               headers: botHeaders(),
@@ -217,7 +240,9 @@ describe("OpenAPI WRITE sweep (POST/PATCH responses)", () => {
       const r = checkResponse(op.method, concrete, res.status, respBody);
       const errors = r.errors.filter((e) => !isKnown(concrete, e));
       results.push({ op: `${op.method} ${op.path}`, status: res.status, validated: r.validated, errors });
-      const extras = findOverEmission(op.method, concrete, res.status, respBody).filter((k) => !OVER_EMISSION_KNOWN.has(normalizeKey(k)));
+      const extras = findOverEmission(op.method, concrete, res.status, respBody).filter(
+        (k) => !OVER_EMISSION_KNOWN.has(normalizeKey(k)),
+      );
       if (extras.length) overEmission.set(`${op.method} ${op.path}`, extras);
     }
 
@@ -240,6 +265,9 @@ describe("OpenAPI WRITE sweep (POST/PATCH responses)", () => {
 
     expect(validated.length).toBeGreaterThanOrEqual(5);
     expect(failing, `Unexpected write-response divergences:\n${lines.join("\n")}`).toHaveLength(0);
-    expect(overEmission.size, `Unexpected write-response over-emission:\n${[...overEmission].map(([o, k]) => `${o}: ${k.join(", ")}`).join("\n")}`).toBe(0);
+    expect(
+      overEmission.size,
+      `Unexpected write-response over-emission:\n${[...overEmission].map(([o, k]) => `${o}: ${k.join(", ")}`).join("\n")}`,
+    ).toBe(0);
   });
 });

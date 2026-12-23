@@ -19,7 +19,9 @@ async function getAuditLog(
 ): Promise<Array<{ action_type: number; target_id: string | null; user_id: string | null }>> {
   const qs = actionType != null ? `?action_type=${actionType}` : "";
   const res = await app.request(api(`/guilds/${guildId}/audit-logs${qs}`), { headers: botHeaders() });
-  const body = await json<{ audit_log_entries: Array<{ action_type: number; target_id: string | null; user_id: string | null }> }>(res);
+  const body = await json<{
+    audit_log_entries: Array<{ action_type: number; target_id: string | null; user_id: string | null }>;
+  }>(res);
   return body.audit_log_entries;
 }
 

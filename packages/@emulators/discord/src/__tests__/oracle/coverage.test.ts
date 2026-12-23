@@ -84,8 +84,15 @@ describe("OpenAPI GET coverage sweep", () => {
       }),
       command_id: await postId(`/applications/${ids.app}/commands`, { name: "cov-cmd", description: "d", type: 1 }),
       invite_code: await postId(`/channels/${ids.general}/invites`, {}),
-      thread_id: await postId(`/channels/${ids.general}/threads`, { name: "cov-thread", type: 11, auto_archive_duration: 1440 }),
-      sound_id: await postId(`/guilds/${ids.guild}/soundboard-sounds`, { name: "cov-sound", sound: "data:audio/mpeg;base64,AAAA" }),
+      thread_id: await postId(`/channels/${ids.general}/threads`, {
+        name: "cov-thread",
+        type: 11,
+        auto_archive_duration: 1440,
+      }),
+      sound_id: await postId(`/guilds/${ids.guild}/soundboard-sounds`, {
+        name: "cov-sound",
+        sound: "data:audio/mpeg;base64,AAAA",
+      }),
       lobby_id: await postId(`/lobbies`, {}),
     };
     map.overwrite_id = map.role_id;
@@ -100,7 +107,9 @@ describe("OpenAPI GET coverage sweep", () => {
     const webhookId = webhook.id as string | undefined;
     const webhookToken = webhook.token as string | undefined;
     // Execute it (wait=true) so a webhook-authored message exists for the message GET.
-    const webhookMessage = await postFull(`/webhooks/${webhookId}/${webhookToken}?wait=true`, { content: "cov-hook-msg" });
+    const webhookMessage = await postFull(`/webhooks/${webhookId}/${webhookToken}?wait=true`, {
+      content: "cov-hook-msg",
+    });
     const webhookMessageId = webhookMessage.id as string | undefined;
 
     // A guild template exposes a {code}; the same param name also addresses invites, resolved per-op.
@@ -114,7 +123,11 @@ describe("OpenAPI GET coverage sweep", () => {
     // A message carrying a poll, plus a reaction, so the poll-answer and reaction-by-emoji GETs resolve.
     const pollMessageId = await postId(`/channels/${ids.general}/messages`, {
       content: "cov-poll",
-      poll: { question: { text: "Q?" }, answers: [{ poll_media: { text: "A" } }, { poll_media: { text: "B" } }], duration: 24 },
+      poll: {
+        question: { text: "Q?" },
+        answers: [{ poll_media: { text: "A" } }, { poll_media: { text: "B" } }],
+        duration: 24,
+      },
     });
     const reactionEmoji = encodeURIComponent("\u{1F44D}"); // thumbs up
     if (map.message_id) {
@@ -155,7 +168,14 @@ describe("OpenAPI GET coverage sweep", () => {
     });
     // A SKU + an application entitlement to it, plus a user subscription to the SKU.
     const skuId = snowflake();
-    ds.skus.insert({ snowflake: skuId, application_snowflake: ids.app, type: 5, name: "cov-sku", slug: "cov-sku", flags: 0 });
+    ds.skus.insert({
+      snowflake: skuId,
+      application_snowflake: ids.app,
+      type: 5,
+      name: "cov-sku",
+      slug: "cov-sku",
+      flags: 0,
+    });
     const entitlementId = snowflake();
     ds.entitlements.insert({
       snowflake: entitlementId,
@@ -233,7 +253,9 @@ describe("OpenAPI GET coverage sweep", () => {
       "/channels/{channel_id}/thread-members/{user_id}": { channel_id: map.thread_id, user_id: ids.bot },
       "/applications/{application_id}/emojis/{emoji_id}": { emoji_id: appEmojiId },
       "/applications/{application_id}/guilds/{guild_id}/commands/{command_id}": { command_id: guildCommandId },
-      "/applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions": { command_id: guildCommandId },
+      "/applications/{application_id}/guilds/{guild_id}/commands/{command_id}/permissions": {
+        command_id: guildCommandId,
+      },
       "/stage-instances/{channel_id}": { channel_id: stageChannelId },
       "/guilds/{guild_id}/bans/{user_id}": { user_id: bannedUser.snowflake },
       // {code} addresses a guild template here rather than an invite.
@@ -244,7 +266,10 @@ describe("OpenAPI GET coverage sweep", () => {
       // The token-authenticated webhook routes need an id+token pair from the same webhook.
       "/webhooks/{webhook_id}/{webhook_token}": { webhook_id: webhookId },
       "/webhooks/{webhook_id}/{webhook_token}/messages/@original": { webhook_id: webhookId },
-      "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}": { webhook_id: webhookId, message_id: webhookMessageId },
+      "/webhooks/{webhook_id}/{webhook_token}/messages/{message_id}": {
+        webhook_id: webhookId,
+        message_id: webhookMessageId,
+      },
     };
 
     const gets = specOperations().filter((o) => o.method === "GET");
@@ -266,7 +291,9 @@ describe("OpenAPI GET coverage sweep", () => {
       const errors = r.errors.filter((e) => !isKnown(concrete, e));
       results.push({ path: op.path, concrete, status: res.status, validated: r.validated, errors });
       if (res.status >= 200 && res.status < 300) {
-        const extras = findOverEmission("GET", concrete, res.status, body).filter((k) => !OVER_EMISSION_KNOWN.has(normalizeKey(k)));
+        const extras = findOverEmission("GET", concrete, res.status, body).filter(
+          (k) => !OVER_EMISSION_KNOWN.has(normalizeKey(k)),
+        );
         if (extras.length) overEmission.set(op.path, extras);
       }
     }

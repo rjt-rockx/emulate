@@ -93,8 +93,12 @@ function applyAllowedMentions(
     result = { users: [...parsed.users], roles: [...parsed.roles], everyone: parsed.everyone };
   } else {
     const parse = allowed.parse;
-    const users = (parse?.includes("users") ? parsed.users : (allowed.users ?? [])).filter((id) => parsed.users.includes(id));
-    const roles = (parse?.includes("roles") ? parsed.roles : (allowed.roles ?? [])).filter((id) => parsed.roles.includes(id));
+    const users = (parse?.includes("users") ? parsed.users : (allowed.users ?? [])).filter((id) =>
+      parsed.users.includes(id),
+    );
+    const roles = (parse?.includes("roles") ? parsed.roles : (allowed.roles ?? [])).filter((id) =>
+      parsed.roles.includes(id),
+    );
     const everyone = (parse?.includes("everyone") ?? false) && parsed.everyone;
     result = { users, roles, everyone };
   }
@@ -159,10 +163,7 @@ function buildSnapshot(source: DiscordMessage, ds: DiscordStore): { message: Rec
  * Validate embed fields against Discord's documented limits.
  * Returns an invalidFormBody (50035) response if any limit is exceeded, else null.
  */
-function validateEmbeds(
-  c: Parameters<typeof invalidFormBody>[0],
-  embeds: unknown[],
-): Response | null {
+function validateEmbeds(c: Parameters<typeof invalidFormBody>[0], embeds: unknown[]): Response | null {
   if (embeds.length > 10) {
     return invalidFormBody(c, { embeds: "Must be 10 or fewer in length." });
   }
@@ -172,12 +173,14 @@ function validateEmbeds(
     const embed = embeds[i] as Record<string, unknown>;
     const title = typeof embed.title === "string" ? embed.title : "";
     const description = typeof embed.description === "string" ? embed.description : "";
-    const footerText = typeof (embed.footer as Record<string, unknown> | undefined)?.text === "string"
-      ? (embed.footer as Record<string, unknown>).text as string
-      : "";
-    const authorName = typeof (embed.author as Record<string, unknown> | undefined)?.name === "string"
-      ? (embed.author as Record<string, unknown>).name as string
-      : "";
+    const footerText =
+      typeof (embed.footer as Record<string, unknown> | undefined)?.text === "string"
+        ? ((embed.footer as Record<string, unknown>).text as string)
+        : "";
+    const authorName =
+      typeof (embed.author as Record<string, unknown> | undefined)?.name === "string"
+        ? ((embed.author as Record<string, unknown>).name as string)
+        : "";
     if (title.length > 256) {
       return invalidFormBody(c, { [`embeds.${i}.title`]: "Must be 256 or fewer in length." });
     }
@@ -321,9 +324,10 @@ function validateComponents(
         let buttonCount = 0;
         let selectCount = 0;
         for (const child of children) {
-          const childType = typeof (child as Record<string, unknown>).type === "number"
-            ? (child as Record<string, unknown>).type as number
-            : 0;
+          const childType =
+            typeof (child as Record<string, unknown>).type === "number"
+              ? ((child as Record<string, unknown>).type as number)
+              : 0;
           if (childType === ComponentType.Button) buttonCount++;
           if (isSelectType(childType)) selectCount++;
         }
@@ -336,7 +340,9 @@ function validateComponents(
           return invalidFormBody(c, { [`${path}.components`]: "An action row may only contain one select component." });
         }
         if (selectCount > 0 && buttonCount > 0) {
-          return invalidFormBody(c, { [`${path}.components`]: "An action row cannot mix buttons and select components." });
+          return invalidFormBody(c, {
+            [`${path}.components`]: "An action row cannot mix buttons and select components.",
+          });
         }
       }
 
@@ -409,16 +415,21 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
       channel_type: channel?.type,
     };
     if (m.guild_snowflake) {
-      const member = ds.members.findBy("guild_snowflake", m.guild_snowflake).find((mm) => mm.user_snowflake === m.author_snowflake);
+      const member = ds.members
+        .findBy("guild_snowflake", m.guild_snowflake)
+        .find((mm) => mm.user_snowflake === m.author_snowflake);
       if (member) payload.member = toAPIMember(member, ds);
     }
     return payload;
   };
 
   app.get("/api/v:version/channels/:channelId/messages", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const channelId = c.req.param("channelId");
-    const _ch = requireChannel(c, ds, channelId); if (_ch instanceof Response) return _ch;
+    const _ch = requireChannel(c, ds, channelId);
+    if (_ch instanceof Response) return _ch;
     const limit = Math.min(Number(c.req.query("limit") ?? 50) || 50, 100);
     const before = c.req.query("before");
     const after = c.req.query("after");
@@ -439,31 +450,35 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
       const aroundId = BigInt(around);
       // Take half limit before, half after, then sort ascending and cap to limit.
       const half = Math.floor(limit / 2);
-      const beforeAround = messages
-        .filter((mm) => BigInt(mm.snowflake) < aroundId)
-        .slice(0, half);
+      const beforeAround = messages.filter((mm) => BigInt(mm.snowflake) < aroundId).slice(0, half);
       const afterAround = messages
         .filter((mm) => BigInt(mm.snowflake) >= aroundId)
         .reverse()
         .slice(0, limit - half);
-      messages = [...beforeAround, ...afterAround].sort((a, b) =>
-        BigInt(a.snowflake) < BigInt(b.snowflake) ? -1 : 1,
-      ).slice(0, limit);
+      messages = [...beforeAround, ...afterAround]
+        .sort((a, b) => (BigInt(a.snowflake) < BigInt(b.snowflake) ? -1 : 1))
+        .slice(0, limit);
       return c.json(messages.map((mm) => toAPIMessage(mm, ds, auth.user?.snowflake)));
     }
     return c.json(messages.slice(0, limit).map((mm) => toAPIMessage(mm, ds, auth.user?.snowflake)));
   });
 
   app.get("/api/v:version/channels/:channelId/messages/:messageId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
-    const message = requireMessage(c, ds, c.req.param("channelId"), c.req.param("messageId")); if (message instanceof Response) return message;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const message = requireMessage(c, ds, c.req.param("channelId"), c.req.param("messageId"));
+    if (message instanceof Response) return message;
     return c.json(toAPIMessage(message, ds, auth.user?.snowflake));
   });
 
   app.post("/api/v:version/channels/:channelId/messages", async (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const channelId = c.req.param("channelId");
-    const channel = requireChannel(c, ds, channelId); if (channel instanceof Response) return channel;
+    const channel = requireChannel(c, ds, channelId);
+    if (channel instanceof Response) return channel;
     const denied = requirePermission(c, store, auth.user!.snowflake, PermissionFlags.SendMessages, { channelId });
     if (denied) return denied;
     // Accept JSON or multipart/form-data (file uploads -> synthesized attachment objects).
@@ -476,7 +491,9 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     const isComponentsV2 = (flags & MessageFlags.IsComponentsV2) !== 0;
 
     // A message_reference may make this a reply (DEFAULT/type 0) or a forward (FORWARD/type 1).
-    const ref = body.message_reference as { message_id?: string; type?: number; channel_id?: string; fail_if_not_exists?: boolean } | undefined;
+    const ref = body.message_reference as
+      | { message_id?: string; type?: number; channel_id?: string; fail_if_not_exists?: boolean }
+      | undefined;
     const refType = ref?.type ?? 0;
     const isForward = !!ref && refType === 1;
     const isReply = !!ref?.message_id && refType === 0;
@@ -484,10 +501,13 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     // IS_COMPONENTS_V2 forbids content/embeds/poll/sticker_ids.
     if (isComponentsV2) {
       const offending: Record<string, string> = {};
-      if (typeof body.content === "string" && body.content.length > 0) offending.content = "Cannot be used with IS_COMPONENTS_V2.";
-      if (Array.isArray(body.embeds) && body.embeds.length > 0) offending.embeds = "Cannot be used with IS_COMPONENTS_V2.";
+      if (typeof body.content === "string" && body.content.length > 0)
+        offending.content = "Cannot be used with IS_COMPONENTS_V2.";
+      if (Array.isArray(body.embeds) && body.embeds.length > 0)
+        offending.embeds = "Cannot be used with IS_COMPONENTS_V2.";
       if (body.poll) offending.poll = "Cannot be used with IS_COMPONENTS_V2.";
-      if (Array.isArray(body.sticker_ids) && body.sticker_ids.length > 0) offending.sticker_ids = "Cannot be used with IS_COMPONENTS_V2.";
+      if (Array.isArray(body.sticker_ids) && body.sticker_ids.length > 0)
+        offending.sticker_ids = "Cannot be used with IS_COMPONENTS_V2.";
       if (Object.keys(offending).length > 0) return invalidFormBody(c, offending);
     }
 
@@ -513,9 +533,10 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     if (poll) {
       const pollError = validatePollRequest(c, body.poll as never);
       if (pollError) return pollError;
-      const durationHours = typeof (body.poll as { duration?: number }).duration === "number"
-        ? (body.poll as { duration: number }).duration
-        : 24; // Poll Create Request defaults duration to 24h.
+      const durationHours =
+        typeof (body.poll as { duration?: number }).duration === "number"
+          ? (body.poll as { duration: number }).duration
+          : 24; // Poll Create Request defaults duration to 24h.
       // Discord assigns each answer a 1-indexed answer_id; the create request omits it.
       const answers = (poll.answers ?? []).map((a, i) => ({ ...a, answer_id: a.answer_id ?? i + 1 }));
       poll = { ...poll, answers, expiry: new Date(Date.now() + durationHours * 3600_000).toISOString() };
@@ -524,7 +545,8 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     // enforce_nonce: if a recent message by this author with the same nonce already exists in the
     // channel, return it instead of creating a new one.
     // M6: preserve integer nonces as integers (do not coerce to string).
-    const nonce: string | number | null = typeof body.nonce === "string" ? body.nonce : typeof body.nonce === "number" ? body.nonce : null;
+    const nonce: string | number | null =
+      typeof body.nonce === "string" ? body.nonce : typeof body.nonce === "number" ? body.nonce : null;
     // Validate nonce length (string nonce only, max 25 chars).
     if (typeof body.nonce === "string" && body.nonce.length > 25) {
       return invalidFormBody(c, { nonce: "Must be 25 or fewer in length." });
@@ -533,7 +555,9 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
       const nonceStr = String(nonce);
       const existing = ds.messages
         .findBy("channel_snowflake", channelId)
-        .find((mm) => mm.author_snowflake === auth.user!.snowflake && mm.nonce !== null && String(mm.nonce) === nonceStr);
+        .find(
+          (mm) => mm.author_snowflake === auth.user!.snowflake && mm.nonce !== null && String(mm.nonce) === nonceStr,
+        );
       if (existing) return c.json(toAPIMessage(existing, ds, auth.user!.snowflake), 200);
     }
 
@@ -575,9 +599,7 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
       }
     }
 
-    const stickerIds = Array.isArray(body.sticker_ids)
-      ? (body.sticker_ids as unknown[]).map((s) => String(s))
-      : [];
+    const stickerIds = Array.isArray(body.sticker_ids) ? (body.sticker_ids as unknown[]).map((s) => String(s)) : [];
     // Validate sticker_ids count (max 3).
     if (stickerIds.length > 3) {
       return invalidFormBody(c, { sticker_ids: "Must be 3 or fewer in length." });
@@ -663,8 +685,11 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.patch("/api/v:version/channels/:channelId/messages/:messageId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
-    const message = requireMessage(c, ds, c.req.param("channelId"), c.req.param("messageId")); if (message instanceof Response) return message;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
+    const message = requireMessage(c, ds, c.req.param("channelId"), c.req.param("messageId"));
+    if (message instanceof Response) return message;
     const body = await readBody<Record<string, unknown>>(c);
 
     const allowed = body.allowed_mentions as AllowedMentions | undefined;
@@ -695,7 +720,8 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
       patch.mention_everyone = mentions.everyone;
     }
     if (body.embeds !== undefined) patch.embeds = body.embeds;
-    if (body.components !== undefined) patch.components = sanitizeComponentIds(Array.isArray(body.components) ? body.components as unknown[] : []);
+    if (body.components !== undefined)
+      patch.components = sanitizeComponentIds(Array.isArray(body.components) ? (body.components as unknown[]) : []);
     if (body.flags !== undefined && typeof body.flags === "number") {
       // Only the edit-settable bits may be changed; all other bits are preserved from the message.
       const settable = body.flags & EDIT_MESSAGE_SETTABLE_FLAGS;
@@ -717,9 +743,12 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/channels/:channelId/messages/:messageId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const channelId = c.req.param("channelId");
-    const message = requireMessage(c, ds, channelId, c.req.param("messageId")); if (message instanceof Response) return message;
+    const message = requireMessage(c, ds, channelId, c.req.param("messageId"));
+    if (message instanceof Response) return message;
     for (const r of ds.reactions.findBy("message_snowflake", message.snowflake)) ds.reactions.delete(r.id);
     ds.messages.delete(message.id);
     bus.publish({
@@ -741,18 +770,30 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.post("/api/v:version/channels/:channelId/messages/bulk-delete", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const channelId = c.req.param("channelId");
     const body = await readBody<{ messages?: string[] }>(c);
     const messageIds = body.messages ?? [];
     // Bulk delete: must have 2-100 messages.
     if (messageIds.length < 2 || messageIds.length > 100) {
-      return discordError(c, 400, "Provided too few or too many messages to delete. Must provide at least 2 and fewer than 100 messages to delete.", 50034);
+      return discordError(
+        c,
+        400,
+        "Provided too few or too many messages to delete. Must provide at least 2 and fewer than 100 messages to delete.",
+        50034,
+      );
     }
     // Reject duplicate IDs.
     const uniqueIds = new Set(messageIds);
     if (uniqueIds.size !== messageIds.length) {
-      return discordError(c, 400, "Provided too few or too many messages to delete. Must provide at least 2 and fewer than 100 messages to delete.", 50034);
+      return discordError(
+        c,
+        400,
+        "Provided too few or too many messages to delete. Must provide at least 2 and fewer than 100 messages to delete.",
+        50034,
+      );
     }
     // Reject messages older than 2 weeks.
     // M7: use a distinct message for the age failure (same code 50034 but different text).
@@ -793,7 +834,12 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
     const { ds } = g;
-    const body = (await c.req.json().catch(() => ({}))) as { channel_id?: string; author_id?: string; content?: string; tts?: boolean };
+    const body = (await c.req.json().catch(() => ({}))) as {
+      channel_id?: string;
+      author_id?: string;
+      content?: string;
+      tts?: boolean;
+    };
     const channel = body.channel_id ? ds.channels.findOneBy("snowflake", body.channel_id) : undefined;
     if (!channel) return discordError(c, 404, "Unknown Channel", 10003);
     const author = body.author_id ? ds.users.findOneBy("snowflake", body.author_id) : undefined;

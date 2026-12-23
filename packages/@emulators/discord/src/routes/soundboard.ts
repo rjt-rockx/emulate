@@ -80,11 +80,16 @@ export function soundboardRoutes(ctx: DiscordRouteContext): void {
     if (!userSnowflake) return false;
     const ds = getDiscordStore(store);
     const perms = computeGuildPermissions(ds, userSnowflake, guildId);
-    return hasPermission(perms, PermissionFlags.CreateGuildExpressions) || hasPermission(perms, PermissionFlags.ManageGuildExpressions);
+    return (
+      hasPermission(perms, PermissionFlags.CreateGuildExpressions) ||
+      hasPermission(perms, PermissionFlags.ManageGuildExpressions)
+    );
   };
 
   app.get("/api/v:version/guilds/:guildId/soundboard-sounds", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     // [S-2] Include user field only when caller has expression permissions.
     const includeUser = hasExpressionPerm(auth.user?.snowflake, guildId);
@@ -94,7 +99,9 @@ export function soundboardRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/guilds/:guildId/soundboard-sounds/:soundId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const sound = ds.soundboardSounds.findOneBy("snowflake", c.req.param("soundId"));
     if (!sound || sound.guild_snowflake !== guildId) return notFound(c);
@@ -104,14 +111,18 @@ export function soundboardRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.post("/api/v:version/guilds/:guildId/soundboard-sounds", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     if (!ds.guilds.findOneBy("snowflake", guildId)) return notFound(c);
     // [S-1] Create requires CREATE_GUILD_EXPRESSIONS or MANAGE_GUILD_EXPRESSIONS.
     {
       const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.CreateGuildExpressions, { guildId });
       if (_p) {
-        const _p2 = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuildExpressions, { guildId });
+        const _p2 = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuildExpressions, {
+          guildId,
+        });
         if (_p2) return _p2;
       }
     }
@@ -141,7 +152,12 @@ export function soundboardRoutes(ctx: DiscordRouteContext): void {
     // Create requires them — so always true at this point when enforcement is on).
     const includeUser = hasExpressionPerm(auth.user?.snowflake, guildId);
     const payload = toAPISound(sound, ds, includeUser);
-    bus.publish({ t: "GUILD_SOUNDBOARD_SOUND_CREATE", guildId, requiredIntents: Intents.GuildExpressions, d: toAPISound(sound, ds) });
+    bus.publish({
+      t: "GUILD_SOUNDBOARD_SOUND_CREATE",
+      guildId,
+      requiredIntents: Intents.GuildExpressions,
+      d: toAPISound(sound, ds),
+    });
     dispatchSoundsUpdate(bus, ds, guildId);
     recordAudit(ds, bus, {
       guildSnowflake: guildId,
@@ -155,13 +171,17 @@ export function soundboardRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.patch("/api/v:version/guilds/:guildId/soundboard-sounds/:soundId", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     // [S-1] Modify requires CREATE_GUILD_EXPRESSIONS or MANAGE_GUILD_EXPRESSIONS.
     {
       const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.CreateGuildExpressions, { guildId });
       if (_p) {
-        const _p2 = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuildExpressions, { guildId });
+        const _p2 = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuildExpressions, {
+          guildId,
+        });
         if (_p2) return _p2;
       }
     }
@@ -212,13 +232,17 @@ export function soundboardRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/guilds/:guildId/soundboard-sounds/:soundId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     // [S-1] Delete requires CREATE_GUILD_EXPRESSIONS or MANAGE_GUILD_EXPRESSIONS.
     {
       const _p = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.CreateGuildExpressions, { guildId });
       if (_p) {
-        const _p2 = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuildExpressions, { guildId });
+        const _p2 = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuildExpressions, {
+          guildId,
+        });
         if (_p2) return _p2;
       }
     }
@@ -245,7 +269,9 @@ export function soundboardRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.post("/api/v:version/channels/:channelId/send-soundboard-sound", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const channelId = c.req.param("channelId");
     const channel = ds.channels.findOneBy("snowflake", channelId);
     if (!channel) return notFound(c);

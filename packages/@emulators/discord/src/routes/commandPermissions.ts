@@ -18,8 +18,7 @@ const UNKNOWN_COMMAND_PERMISSIONS_CODE = 10066;
  * Response short-circuits dispatch, preventing the applicationCommands handler from
  * running.
  */
-const GUILD_PERMISSIONS_RE =
-  /^\/api\/v[^/]+\/applications\/([^/]+)\/guilds\/([^/]+)\/commands\/permissions$/;
+const GUILD_PERMISSIONS_RE = /^\/api\/v[^/]+\/applications\/([^/]+)\/guilds\/([^/]+)\/commands\/permissions$/;
 
 export function commandPermissionsRoutes(ctx: DiscordRouteContext): void {
   const { app, store, bus } = ctx;
@@ -52,7 +51,12 @@ export function commandPermissionsRoutes(ctx: DiscordRouteContext): void {
         .findBy("application_snowflake", appId)
         .filter((row) => row.guild_snowflake === guildId);
       return c.json(
-        rows.map((row) => ({ id: row.command_snowflake, application_id: appId, guild_id: guildId, permissions: row.permissions })),
+        rows.map((row) => ({
+          id: row.command_snowflake,
+          application_id: appId,
+          guild_id: guildId,
+          permissions: row.permissions,
+        })),
       );
     }
 
@@ -71,7 +75,13 @@ export function commandPermissionsRoutes(ctx: DiscordRouteContext): void {
           .findBy("application_snowflake", appId)
           .find((r) => r.guild_snowflake === guildId && r.command_snowflake === entry.id);
         if (existing) ds.commandPermissions.update(existing.id, { permissions });
-        else ds.commandPermissions.insert({ application_snowflake: appId, guild_snowflake: guildId, command_snowflake: entry.id, permissions });
+        else
+          ds.commandPermissions.insert({
+            application_snowflake: appId,
+            guild_snowflake: guildId,
+            command_snowflake: entry.id,
+            permissions,
+          });
         result.push({ id: entry.id, application_id: appId, guild_id: guildId, permissions });
         emitPermsUpdate(appId, guildId, entry.id, permissions);
       }

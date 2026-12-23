@@ -69,7 +69,11 @@ function addThreadMember(ds: DiscordStore, threadSnowflake: string, userSnowflak
     .findBy("thread_snowflake", threadSnowflake)
     .some((m) => m.user_snowflake === userSnowflake);
   if (exists) return;
-  ds.threadMembers.insert({ thread_snowflake: threadSnowflake, user_snowflake: userSnowflake, joined_at: new Date().toISOString() });
+  ds.threadMembers.insert({
+    thread_snowflake: threadSnowflake,
+    user_snowflake: userSnowflake,
+    joined_at: new Date().toISOString(),
+  });
   const thread = ds.channels.findOneBy("snowflake", threadSnowflake);
   if (thread) ds.channels.update(thread.id, { member_count: (thread.member_count ?? 0) + 1 });
 }
@@ -114,7 +118,9 @@ function createThread(
       archive_timestamp: now,
       locked: false,
       create_timestamp: now,
-      ...(opts.type === ChannelType.PrivateThread && typeof body.invitable === "boolean" ? { invitable: body.invitable } : {}),
+      ...(opts.type === ChannelType.PrivateThread && typeof body.invitable === "boolean"
+        ? { invitable: body.invitable }
+        : {}),
     },
     message_count: opts.messageCount ?? 0,
     total_message_sent: opts.totalMessageSent ?? opts.messageCount ?? 0,
@@ -129,7 +135,9 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
   // Thread search within a (forum/media) channel. Minimal result set; the endpoint exists and
   // conforms to the spec's ThreadSearchResponse shape.
   app.get("/api/v:version/channels/:channelId/threads/search", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const channel = requireChannel(c, ds, c.req.param("channelId"));
     if (channel instanceof Response) return channel;
     return c.json({ threads: [], members: [], has_more: false, total_results: 0 });
@@ -195,9 +203,13 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
     parentChannelId: string,
     messageId: string,
   ) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
-    const parent = requireChannel(c, ds, parentChannelId); if (parent instanceof Response) return parent;
-    const message = requireMessage(c, ds, parentChannelId, messageId); if (message instanceof Response) return message;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const parent = requireChannel(c, ds, parentChannelId);
+    if (parent instanceof Response) return parent;
+    const message = requireMessage(c, ds, parentChannelId, messageId);
+    if (message instanceof Response) return message;
     // Only text and announcement parents may spawn a thread from a message.
     if (parent.type !== 0 && parent.type !== 5) {
       return invalidFormBody(c, { channel_id: "Cannot execute action on this channel type" });
@@ -208,14 +220,20 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
     }
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     // T-1: Start Thread requires SEND_MESSAGES in the parent channel.
-    const deniedStart = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SendMessages, { channelId: parentChannelId });
+    const deniedStart = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SendMessages, {
+      channelId: parentChannelId,
+    });
     if (deniedStart) return deniedStart;
     // T-3: auto_archive_duration must be one of {60,1440,4320,10080}.
-    if (body.auto_archive_duration !== undefined && body.auto_archive_duration !== null &&
-        !AUTO_ARCHIVE_DURATIONS.has(body.auto_archive_duration as number)) {
+    if (
+      body.auto_archive_duration !== undefined &&
+      body.auto_archive_duration !== null &&
+      !AUTO_ARCHIVE_DURATIONS.has(body.auto_archive_duration as number)
+    ) {
       return invalidFormBody(c, { auto_archive_duration: "Must be one of 60, 1440, 4320, 10080." });
     }
-    const threadType = parent.type === ChannelType.GuildAnnouncement ? ChannelType.AnnouncementThread : ChannelType.PublicThread;
+    const threadType =
+      parent.type === ChannelType.GuildAnnouncement ? ChannelType.AnnouncementThread : ChannelType.PublicThread;
     const thread = createThread(ds, parent, auth.user!.snowflake, body, { type: threadType, snowflake: messageId });
     return finishThread(c, ds, thread, auth.user!.snowflake);
   };
@@ -225,19 +243,27 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
     c: Parameters<Parameters<typeof app.post>[1]>[0],
     parentChannelId: string,
   ) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
-    const parent = requireChannel(c, ds, parentChannelId); if (parent instanceof Response) return parent;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const parent = requireChannel(c, ds, parentChannelId);
+    if (parent instanceof Response) return parent;
     // Voice (2), category (4), DM (1/3), and other non-threadable parents are rejected.
     if (!THREADABLE_PARENT_TYPES.has(parent.type)) {
       return invalidFormBody(c, { channel_id: "Cannot execute action on this channel type" });
     }
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     // T-1: Start Thread requires SEND_MESSAGES in the parent channel.
-    const deniedStart = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SendMessages, { channelId: parentChannelId });
+    const deniedStart = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SendMessages, {
+      channelId: parentChannelId,
+    });
     if (deniedStart) return deniedStart;
     // T-3: auto_archive_duration must be one of {60,1440,4320,10080}.
-    if (body.auto_archive_duration !== undefined && body.auto_archive_duration !== null &&
-        !AUTO_ARCHIVE_DURATIONS.has(body.auto_archive_duration as number)) {
+    if (
+      body.auto_archive_duration !== undefined &&
+      body.auto_archive_duration !== null &&
+      !AUTO_ARCHIVE_DURATIONS.has(body.auto_archive_duration as number)
+    ) {
       return invalidFormBody(c, { auto_archive_duration: "Must be one of 60, 1440, 4320, 10080." });
     }
 
@@ -267,7 +293,11 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
         return invalidFormBody(c, { applied_tags: "Must be 5 or fewer in length." });
       }
       // C-1: message_count excludes the initial message (0); total_message_sent counts it (1).
-      const thread = createThread(ds, parent, auth.user!.snowflake, body, { type: ChannelType.PublicThread, messageCount: 0, totalMessageSent: 1 });
+      const thread = createThread(ds, parent, auth.user!.snowflake, body, {
+        type: ChannelType.PublicThread,
+        messageCount: 0,
+        totalMessageSent: 1,
+      });
       const message = createMessage(ds, {
         channelSnowflake: thread.snowflake,
         guildSnowflake: thread.guild_snowflake,
@@ -304,11 +334,13 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
 
   // Active threads in a guild.
   app.get("/api/v:version/guilds/:guildId/threads/active", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const guildId = c.req.param("guildId");
     const threads = ds.channels
       .findBy("guild_snowflake", guildId)
-      .filter((ch) => (isThreadType(ch.type)) && !ch.thread_metadata?.archived);
+      .filter((ch) => isThreadType(ch.type) && !ch.thread_metadata?.archived);
     const members = threads.flatMap((t) =>
       ds.threadMembers.findBy("thread_snowflake", t.snowflake).map((m) => ({
         id: t.snowflake,
@@ -322,7 +354,9 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
 
   // Thread members.
   app.put("/api/v:version/channels/:threadId/thread-members/@me", (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const threadId = c.req.param("threadId");
     const ch = ds.channels.findOneBy("snowflake", threadId);
     if (!ch) return notFound(c);
@@ -331,7 +365,9 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
     if (!isThread) return invalidFormBody(c, { channel_id: "Cannot execute action on this channel type" });
     if (ch.thread_metadata?.archived) return discordError(c, 403, "Thread is archived", 50083);
     // T-1: ability to send in the thread.
-    const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SendMessagesInThreads, { channelId: threadId });
+    const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SendMessagesInThreads, {
+      channelId: threadId,
+    });
     if (denied) return denied;
     addThreadMember(ds, threadId, auth.user!.snowflake);
     emitThreadMembers(threadId, { added: [auth.user!.snowflake] });
@@ -339,7 +375,9 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.put("/api/v:version/channels/:threadId/thread-members/:userId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const threadId = c.req.param("threadId");
     const ch = ds.channels.findOneBy("snowflake", threadId);
     if (!ch) return notFound(c);
@@ -348,14 +386,20 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
     if (!isThread) return invalidFormBody(c, { channel_id: "Cannot execute action on this channel type" });
     if (ch.thread_metadata?.archived) return discordError(c, 403, "Thread is archived", 50083);
     // T-1: ability to send in the thread (SEND_MESSAGES_IN_THREADS).
-    const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SendMessagesInThreads, { channelId: threadId });
+    const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SendMessagesInThreads, {
+      channelId: threadId,
+    });
     if (denied) return denied;
     addThreadMember(ds, threadId, c.req.param("userId"));
     emitThreadMembers(threadId, { added: [c.req.param("userId")] });
     return new Response(null, { status: 204 });
   });
 
-  const removeMember = (c: Parameters<Parameters<typeof app.delete>[1]>[0], userId: string, callerSnowflake?: string) => {
+  const removeMember = (
+    c: Parameters<Parameters<typeof app.delete>[1]>[0],
+    userId: string,
+    callerSnowflake?: string,
+  ) => {
     const ds = getDiscordStore(store);
     const threadId = c.req.param("threadId");
     const ch = ds.channels.findOneBy("snowflake", threadId);
@@ -366,7 +410,9 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
     if (ch.thread_metadata?.archived) return discordError(c, 403, "Thread is archived", 50083);
     // T-1: Remove Thread Member requires MANAGE_THREADS (unless removing self).
     if (callerSnowflake && callerSnowflake !== userId) {
-      const denied = requirePermission(c, store, callerSnowflake, PermissionFlags.ManageThreads, { channelId: threadId });
+      const denied = requirePermission(c, store, callerSnowflake, PermissionFlags.ManageThreads, {
+        channelId: threadId,
+      });
       if (denied) return denied;
     }
     const member = ds.threadMembers.findBy("thread_snowflake", threadId).find((m) => m.user_snowflake === userId);
@@ -380,18 +426,25 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
   };
 
   app.delete("/api/v:version/channels/:threadId/thread-members/@me", (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth } = g;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth } = g;
     return removeMember(c, auth.user!.snowflake, auth.user!.snowflake);
   });
   app.delete("/api/v:version/channels/:threadId/thread-members/:userId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth } = g;
     return removeMember(c, c.req.param("userId"), auth.user?.snowflake);
   });
 
   app.get("/api/v:version/channels/:threadId/thread-members", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const threadId = c.req.param("threadId");
-    const thread = requireChannel(c, ds, threadId); if (thread instanceof Response) return thread;
+    const thread = requireChannel(c, ds, threadId);
+    if (thread instanceof Response) return thread;
     // T-6: channel must be a thread (reads are allowed even on archived threads).
     const isThread = isThreadType(thread.type);
     if (!isThread) return invalidFormBody(c, { channel_id: "Cannot execute action on this channel type" });
@@ -412,10 +465,13 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
 
   // Single thread member.
   app.get("/api/v:version/channels/:threadId/thread-members/:userId", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const threadId = c.req.param("threadId");
     const userId = c.req.param("userId");
-    const thread = requireChannel(c, ds, threadId); if (thread instanceof Response) return thread;
+    const thread = requireChannel(c, ds, threadId);
+    if (thread instanceof Response) return thread;
     // T-6: channel must be a thread.
     const isThread = isThreadType(thread.type);
     if (!isThread) return invalidFormBody(c, { channel_id: "Cannot execute action on this channel type" });
@@ -432,33 +488,44 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
       .findBy("parent_snowflake", channelId)
       .filter((ch) => ch.type === type && ch.thread_metadata?.archived);
     if (joinedOnlyUser) {
-      threads = threads.filter((t) => ds.threadMembers.findBy("thread_snowflake", t.snowflake).some((m) => m.user_snowflake === joinedOnlyUser));
+      threads = threads.filter((t) =>
+        ds.threadMembers.findBy("thread_snowflake", t.snowflake).some((m) => m.user_snowflake === joinedOnlyUser),
+      );
     }
     threads.sort((a, b) => (a.thread_metadata!.archive_timestamp < b.thread_metadata!.archive_timestamp ? 1 : -1));
     const members = threads.flatMap((t) =>
-      ds.threadMembers.findBy("thread_snowflake", t.snowflake).map((m) => ({ id: t.snowflake, user_id: m.user_snowflake, join_timestamp: m.joined_at, flags: 0 })),
+      ds.threadMembers
+        .findBy("thread_snowflake", t.snowflake)
+        .map((m) => ({ id: t.snowflake, user_id: m.user_snowflake, join_timestamp: m.joined_at, flags: 0 })),
     );
     return { threads: threads.map((t) => toAPIChannel(t, ds)), members, has_more: false };
   };
 
   app.get("/api/v:version/channels/:channelId/threads/archived/public", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     const channelId = c.req.param("channelId");
     const parent = ds.channels.findOneBy("snowflake", channelId);
     if (!parent) return notFound(c);
     // C-2: GUILD_ANNOUNCEMENT (5) returns ANNOUNCEMENT_THREAD (10); text returns PUBLIC_THREAD (11).
-    const publicThreadType = parent.type === ChannelType.GuildAnnouncement ? ChannelType.AnnouncementThread : ChannelType.PublicThread;
+    const publicThreadType =
+      parent.type === ChannelType.GuildAnnouncement ? ChannelType.AnnouncementThread : ChannelType.PublicThread;
     return c.json(archivedList(channelId, publicThreadType));
   });
 
   app.get("/api/v:version/channels/:channelId/threads/archived/private", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     if (!ds.channels.findOneBy("snowflake", c.req.param("channelId"))) return notFound(c);
     return c.json(archivedList(c.req.param("channelId"), 12));
   });
 
   app.get("/api/v:version/channels/:channelId/users/@me/threads/archived/private", (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     if (!ds.channels.findOneBy("snowflake", c.req.param("channelId"))) return notFound(c);
     return c.json(archivedList(c.req.param("channelId"), 12, auth.user!.snowflake));
   });

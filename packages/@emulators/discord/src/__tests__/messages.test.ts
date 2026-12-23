@@ -32,11 +32,11 @@ describe("discord messages routes", () => {
         method: "POST",
         headers: botHeaders(),
         body: JSON.stringify({ content: "first" }),
-      })
+      }),
     );
 
     const list = await json<Array<{ id: string }>>(
-      await app.request(api(`/channels/${channelId}/messages`), { headers: botHeaders() })
+      await app.request(api(`/channels/${channelId}/messages`), { headers: botHeaders() }),
     );
     expect(list.some((m) => m.id === created.id)).toBe(true);
 

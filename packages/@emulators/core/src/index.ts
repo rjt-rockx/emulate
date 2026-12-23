@@ -19,6 +19,7 @@ export {
   HonoRequest,
   cors,
   serve,
+  assertPortFree,
   type ContentfulStatusCode,
   type CorsOptions,
   type ErrorHandler,
@@ -28,8 +29,26 @@ export {
   type Next,
   type ServeOptions,
 } from "./http.js";
-export { type ServicePlugin, type RouteContext, type PluginDisposer } from "./plugin.js";
-export { WebhookDispatcher, type WebhookSubscription, type WebhookDelivery } from "./webhooks.js";
+export { type ServicePlugin, type RouteContext, type RegisterOptions } from "./plugin.js";
+export { acceptWebSocket, isWebSocketUpgrade, type WebSocketConnection, type WebSocketUpgrade } from "./websocket.js";
+export {
+  WebhookDispatcher,
+  parseCallbackHttpUrl,
+  parseCallbackOriginUrl,
+  createCallbackEgressPolicy,
+  type WebhookSubscription,
+  type WebhookDelivery,
+  type WebhookHeaderContext,
+  type WebhookHeaderFactory,
+  type WebhookDispatcherOptions,
+  type WebhookEgressPolicy,
+  type WebhookResolvedAddress,
+  type WebhookAddressResolver,
+  type WebhookTransport,
+  type WebhookTransportRequest,
+  type WebhookTransportResponse,
+  type WebhookPinnedRequestOptions,
+} from "./webhooks.js";
 export {
   errorHandler,
   createErrorHandler,
@@ -43,6 +62,7 @@ export {
 } from "./middleware/error-handler.js";
 export {
   authMiddleware,
+  type RequestTokenReader,
   requireAuth,
   requireAppAuth,
   serializeTokenMap,
@@ -64,6 +84,7 @@ export {
   renderErrorPage,
   renderSettingsPage,
   renderInspectorPage,
+  renderJsonDetails,
   renderFormPostPage,
   renderCheckoutPage,
   renderUserButton,
@@ -73,6 +94,34 @@ export {
   type InspectorTab,
 } from "./ui.js";
 export { registerFontRoutes } from "./fonts.js";
-export { normalizeUri, matchesRedirectUri, constantTimeSecretEqual, bodyStr, parseCookies } from "./oauth-helpers.js";
+export {
+  normalizeUri,
+  matchesRedirectUri,
+  callbackRegistrationError,
+  constantTimeSecretEqual,
+  bodyStr,
+  parseCookies,
+} from "./oauth-helpers.js";
 export { debug } from "./debug.js";
 export { type PersistenceAdapter, filePersistence } from "./persistence.js";
+export {
+  createAdapterRuntime,
+  type AdapterEmulatorModule,
+  type AdapterEmulatorEntry,
+  type AdapterHandlerConfig,
+  type PreparedServiceSeed,
+  type GeneratedSecret,
+} from "./adapter-runtime.js";
+export {
+  defineEmulator,
+  isEmulatorDefinition,
+  assertEmulatorDefinition,
+  createCustomRuntime,
+  cloneState,
+  type EmulatorDefinition,
+  type EmulatorContext,
+  type EmulatorSnapshot,
+  type CustomRuntime,
+  type CustomRuntimeOptions,
+} from "./custom.js";
+export { type InspectorOptions } from "./custom-inspector.js";

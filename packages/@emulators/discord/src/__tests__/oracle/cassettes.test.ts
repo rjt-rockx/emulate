@@ -44,7 +44,8 @@ const KNOWN_MISSING: Record<string, string> = {
   "application.guild_id": "conditional; only when linked to a support guild",
   "application.primary_sku_id": "conditional; only for apps with a store SKU",
   "application.slug": "conditional; only for apps with a store listing",
-  "application.integration_types_config.0.oauth2_install_params": "conditional; only when default install params are configured",
+  "application.integration_types_config.0.oauth2_install_params":
+    "conditional; only when default install params are configured",
   "application.integration_types_config.1": "conditional; USER_INSTALL context, declared only when the app supports it",
   // Invite targeting is conditional: only stream (target_type 1) and embedded-app (2) invites carry
   // a target; a plain channel invite has neither.
@@ -87,7 +88,11 @@ function collectDiffs(expected: unknown, actual: unknown, path: string, out: Dif
   }
   // primitive expected
   if (typeof actual === "object") {
-    out.push({ path, kind: "type", detail: `expected ${typeof expected}, got ${Array.isArray(actual) ? "array" : "object"}` });
+    out.push({
+      path,
+      kind: "type",
+      detail: `expected ${typeof expected}, got ${Array.isArray(actual) ? "array" : "object"}`,
+    });
   } else if (typeof expected !== typeof actual) {
     out.push({ path, kind: "type", detail: `${typeof expected} vs ${typeof actual}` });
   }
@@ -105,7 +110,9 @@ type Driver = (ctx: {
 const get = async (app: ReturnType<typeof createDiscordTestApp>["app"], path: string) =>
   (await app.request(api(path), { headers: botHeaders() }).then((r) => r.json())) as unknown;
 const post = async (app: ReturnType<typeof createDiscordTestApp>["app"], path: string, body: unknown) =>
-  (await app.request(api(path), { method: "POST", headers: botHeaders(), body: JSON.stringify(body) }).then((r) => r.json())) as unknown;
+  (await app
+    .request(api(path), { method: "POST", headers: botHeaders(), body: JSON.stringify(body) })
+    .then((r) => r.json())) as unknown;
 
 const DRIVERS: Record<string, Driver> = {
   user: ({ app }) => get(app, "/users/@me"),
@@ -123,7 +130,9 @@ const DRIVERS: Record<string, Driver> = {
       actions: [{ type: 1, metadata: { custom_message: "blocked by cassette" } }],
     }),
   stage_instance: async ({ app, ids }) => {
-    const stage = (await post(app, `/guilds/${ids.guild}/channels`, { name: "cassette-stage", type: 13 })) as { id: string };
+    const stage = (await post(app, `/guilds/${ids.guild}/channels`, { name: "cassette-stage", type: 13 })) as {
+      id: string;
+    };
     return post(app, `/stage-instances`, { topic: "cassette stage", channel_id: stage.id });
   },
   invite: ({ app, ids }) => post(app, `/channels/${ids.general}/invites`, {}),
@@ -134,9 +143,14 @@ const DRIVERS: Record<string, Driver> = {
   },
   application: ({ app }) => get(app, "/applications/@me"),
   role: ({ app, ids }) => post(app, `/guilds/${ids.guild}/roles`, { name: "cassette-role" }),
-  thread: ({ app, ids }) => post(app, `/channels/${ids.general}/threads`, { name: "cassette-thread", type: 11, auto_archive_duration: 1440 }),
+  thread: ({ app, ids }) =>
+    post(app, `/channels/${ids.general}/threads`, { name: "cassette-thread", type: 11, auto_archive_duration: 1440 }),
   member: ({ app, ids }) => get(app, `/guilds/${ids.guild}/members/${ids.developer}`),
-  soundboard_sound: ({ app, ids }) => post(app, `/guilds/${ids.guild}/soundboard-sounds`, { name: "cassette-sound", sound: "data:audio/ogg;base64,AAAA" }),
+  soundboard_sound: ({ app, ids }) =>
+    post(app, `/guilds/${ids.guild}/soundboard-sounds`, {
+      name: "cassette-sound",
+      sound: "data:audio/ogg;base64,AAAA",
+    }),
   voice_state: async ({ app, ids, store }) => {
     const ds = getDiscordStore(store);
     ds.voiceStates.insert({
@@ -156,7 +170,14 @@ const DRIVERS: Record<string, Driver> = {
   },
   entitlement: async ({ app, ids, store }) => {
     const ds = getDiscordStore(store);
-    const sku = ds.skus.insert({ snowflake: snowflake(), application_snowflake: ids.app, type: 5, name: "cassette-sku", slug: "cassette-sku", flags: 0 });
+    const sku = ds.skus.insert({
+      snowflake: snowflake(),
+      application_snowflake: ids.app,
+      type: 5,
+      name: "cassette-sku",
+      slug: "cassette-sku",
+      flags: 0,
+    });
     const ent = ds.entitlements.insert({
       snowflake: snowflake(),
       sku_snowflake: sku.snowflake,
@@ -175,7 +196,14 @@ const DRIVERS: Record<string, Driver> = {
   subscription: async ({ app, ids, store }) => {
     const ds = getDiscordStore(store);
     const skuId = snowflake();
-    ds.skus.insert({ snowflake: skuId, application_snowflake: ids.app, type: 5, name: "cassette-sub-sku", slug: "cassette-sub-sku", flags: 0 });
+    ds.skus.insert({
+      snowflake: skuId,
+      application_snowflake: ids.app,
+      type: 5,
+      name: "cassette-sub-sku",
+      slug: "cassette-sub-sku",
+      flags: 0,
+    });
     const sub = ds.subscriptions.insert({
       snowflake: snowflake(),
       user_snowflake: ids.developer,
@@ -213,7 +241,8 @@ describe("cassette replay oracle (recorded Discord responses)", () => {
   const cassettes = loadCassetteFiles();
 
   it("has a driver for every cassette", () => {
-    for (const c of cassettes) expect(DRIVERS[c.name], `missing driver for ${c.origin} cassette ${c.name}`).toBeDefined();
+    for (const c of cassettes)
+      expect(DRIVERS[c.name], `missing driver for ${c.origin} cassette ${c.name}`).toBeDefined();
   });
 
   for (const c of cassettes) {
@@ -227,8 +256,13 @@ describe("cassette replay oracle (recorded Discord responses)", () => {
       collectDiffs(cassette.response, actual, "", diffs);
       const unexpected = diffs.filter((d) => !(d.kind === "missing" && `${c.name}.${d.path}` in KNOWN_MISSING));
 
-      const report = unexpected.map((d) => `  ${d.kind} ${c.name}.${d.path}${d.detail ? ` (${d.detail})` : ""}`).join("\n");
-      expect(unexpected, `Emulator ${c.name} response diverges from the ${c.origin} recording:\n${report}\nsource: ${cassette.source}`).toHaveLength(0);
+      const report = unexpected
+        .map((d) => `  ${d.kind} ${c.name}.${d.path}${d.detail ? ` (${d.detail})` : ""}`)
+        .join("\n");
+      expect(
+        unexpected,
+        `Emulator ${c.name} response diverges from the ${c.origin} recording:\n${report}\nsource: ${cassette.source}`,
+      ).toHaveLength(0);
     });
   }
 });

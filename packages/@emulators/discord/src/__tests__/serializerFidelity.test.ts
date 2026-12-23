@@ -10,7 +10,9 @@ describe("serializer fidelity", () => {
   it("guild object includes the documented extended fields", async () => {
     const { app, store } = createDiscordTestApp();
     const { guild } = ids(store);
-    const g = await json<Record<string, unknown>>(await app.request(api(`/guilds/${guild}`), { headers: botHeaders() }));
+    const g = await json<Record<string, unknown>>(
+      await app.request(api(`/guilds/${guild}`), { headers: botHeaders() }),
+    );
     for (const key of [
       "premium_progress_bar_enabled",
       "max_members",
@@ -30,7 +32,9 @@ describe("serializer fidelity", () => {
   it("voice channel carries voice-specific fields", async () => {
     const { app, store } = createDiscordTestApp();
     const { voice } = ids(store);
-    const c = await json<Record<string, unknown>>(await app.request(api(`/channels/${voice}`), { headers: botHeaders() }));
+    const c = await json<Record<string, unknown>>(
+      await app.request(api(`/channels/${voice}`), { headers: botHeaders() }),
+    );
     expect(c.video_quality_mode).toBe(1);
     expect("rtc_region" in c).toBe(true);
     expect(c.flags).toBe(0);
@@ -39,11 +43,13 @@ describe("serializer fidelity", () => {
   it("DM channel does not leak guild-only fields", async () => {
     const { app, store } = createDiscordTestApp();
     const { developer } = ids(store);
-    const dm = await json<Record<string, unknown>>(await app.request(api("/users/@me/channels"), {
-      method: "POST",
-      headers: botHeaders(),
-      body: JSON.stringify({ recipient_id: developer }),
-    }));
+    const dm = await json<Record<string, unknown>>(
+      await app.request(api("/users/@me/channels"), {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ recipient_id: developer }),
+      }),
+    );
     expect(dm.type).toBe(1);
     expect("permission_overwrites" in dm).toBe(false);
     expect("position" in dm).toBe(false);

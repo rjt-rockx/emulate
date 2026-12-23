@@ -17,9 +17,7 @@ export const ChannelType = {
 
 /** True for the three thread channel types (announcement, public, private). */
 export const isThreadType = (type: number): boolean =>
-  type === ChannelType.AnnouncementThread ||
-  type === ChannelType.PublicThread ||
-  type === ChannelType.PrivateThread;
+  type === ChannelType.AnnouncementThread || type === ChannelType.PublicThread || type === ChannelType.PrivateThread;
 
 /** True for forum-like parents that hold threads as posts (forum, media). */
 export const isForumType = (type: number): boolean =>

@@ -65,13 +65,17 @@ function voiceBody(channelId: string, overrides: Record<string, unknown> = {}): 
   };
 }
 
-async function createEvent(app: ReturnType<typeof createDiscordTestApp>["app"], guild: string, body: Record<string, unknown>) {
+async function createEvent(
+  app: ReturnType<typeof createDiscordTestApp>["app"],
+  guild: string,
+  body: Record<string, unknown>,
+) {
   const res = await app.request(api(`/guilds/${guild}/scheduled-events`), {
     method: "POST",
     headers: botHeaders(),
     body: JSON.stringify(body),
   });
-  return { res, json: await json(res)};
+  return { res, json: await json(res) };
 }
 
 describe("guild-scheduled-event.mdx — Guild Scheduled Event Object", () => {
@@ -134,7 +138,11 @@ describe("guild-scheduled-event.mdx — enumerations", () => {
     const { app, store } = createDiscordTestApp();
     const { guild, voiceChannel, stageChannel } = ctx(store);
     // STAGE_INSTANCE requires a stage channel (type 13).
-    const stage = await createEvent(app, guild, { ...voiceBody(voiceChannel), entity_type: 1, channel_id: stageChannel });
+    const stage = await createEvent(app, guild, {
+      ...voiceBody(voiceChannel),
+      entity_type: 1,
+      channel_id: stageChannel,
+    });
     expect(stage.json.entity_type).toBe(1);
     const voice = await createEvent(app, guild, voiceBody(voiceChannel));
     expect(voice.json.entity_type).toBe(2);
@@ -174,7 +182,11 @@ describe("guild-scheduled-event.mdx — Field Requirements By Entity Type", () =
     const noChannelVoice = await createEvent(app, guild, voiceBody(voiceChannel, { channel_id: undefined }));
     expect(noChannelVoice.res.status).toBe(400);
     expect(noChannelVoice.json.code).toBe(50035);
-    const noChannelStage = await createEvent(app, guild, { ...voiceBody(voiceChannel), entity_type: 1, channel_id: undefined });
+    const noChannelStage = await createEvent(app, guild, {
+      ...voiceBody(voiceChannel),
+      entity_type: 1,
+      channel_id: undefined,
+    });
     expect(noChannelStage.res.status).toBe(400);
     expect(noChannelStage.json.code).toBe(50035);
   });
@@ -182,7 +194,11 @@ describe("guild-scheduled-event.mdx — Field Requirements By Entity Type", () =
   it("STAGE_INSTANCE and VOICE force entity_metadata to null (discarded)", async () => {
     const { app, store } = createDiscordTestApp();
     const { guild, voiceChannel } = ctx(store);
-    const { json: e } = await createEvent(app, guild, voiceBody(voiceChannel, { entity_metadata: { location: "ignored" } }));
+    const { json: e } = await createEvent(
+      app,
+      guild,
+      voiceBody(voiceChannel, { entity_metadata: { location: "ignored" } }),
+    );
     expect(e.entity_metadata).toBeNull();
     expect(e.channel_id).toBe(voiceChannel);
   });
@@ -280,7 +296,9 @@ describe("guild-scheduled-event.mdx — List / Get with_user_count", () => {
     const { app, store } = createDiscordTestApp();
     const { guild } = ctx(store);
     await createEvent(app, guild, externalBody());
-    const res = await app.request(api(`/guilds/${guild}/scheduled-events?with_user_count=true`), { headers: botHeaders() });
+    const res = await app.request(api(`/guilds/${guild}/scheduled-events?with_user_count=true`), {
+      headers: botHeaders(),
+    });
     const list = await json<Array<{ user_count?: number }>>(res);
     expect(typeof list[0].user_count).toBe("number");
   });
@@ -289,7 +307,9 @@ describe("guild-scheduled-event.mdx — List / Get with_user_count", () => {
     const { app, store } = createDiscordTestApp();
     const { guild } = ctx(store);
     const { json: e } = await createEvent(app, guild, externalBody());
-    const res = await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}?with_user_count=true`), { headers: botHeaders() });
+    const res = await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}?with_user_count=true`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     const got = await json<{ id: string; user_count?: number }>(res);
     expect(got.id).toBe(e.id);
@@ -299,7 +319,9 @@ describe("guild-scheduled-event.mdx — List / Get with_user_count", () => {
   it("Get for an unknown event returns 404 Unknown Guild Scheduled Event (10070)", async () => {
     const { app, store } = createDiscordTestApp();
     const { guild } = ctx(store);
-    const res = await app.request(api(`/guilds/${guild}/scheduled-events/999999999999999999`), { headers: botHeaders() });
+    const res = await app.request(api(`/guilds/${guild}/scheduled-events/999999999999999999`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(404);
     expect((await json<{ code: number }>(res)).code).toBe(10070);
   });
@@ -433,7 +455,10 @@ describe("guild-scheduled-event.mdx — Delete", () => {
     const { app, store } = createDiscordTestApp();
     const { guild } = ctx(store);
     const { json: e } = await createEvent(app, guild, externalBody());
-    const res = await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}`), { method: "DELETE", headers: botHeaders() });
+    const res = await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(204);
     expect(getDiscordStore(store).scheduledEvents.findOneBy("snowflake", e.id as string)).toBeUndefined();
   });
@@ -456,7 +481,11 @@ describe("guild-scheduled-event.mdx — Subscribers & Get Event Users", () => {
     const { ds, guild, developer } = ctx(store);
     const { json: e } = await createEvent(app, guild, externalBody());
     // Seed a subscriber directly via the subscriber model.
-    ds.scheduledEventUsers.insert({ event_snowflake: e.id as string, guild_snowflake: guild, user_snowflake: developer });
+    ds.scheduledEventUsers.insert({
+      event_snowflake: e.id as string,
+      guild_snowflake: guild,
+      user_snowflake: developer,
+    });
     const res = await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}/users`), { headers: botHeaders() });
     expect(res.status).toBe(200);
     const users = await json<Array<Record<string, unknown>>>(res);
@@ -471,8 +500,14 @@ describe("guild-scheduled-event.mdx — Subscribers & Get Event Users", () => {
     const { app, store } = createDiscordTestApp();
     const { ds, guild, developer } = ctx(store);
     const { json: e } = await createEvent(app, guild, externalBody());
-    ds.scheduledEventUsers.insert({ event_snowflake: e.id as string, guild_snowflake: guild, user_snowflake: developer });
-    const res = await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}/users?with_member=true`), { headers: botHeaders() });
+    ds.scheduledEventUsers.insert({
+      event_snowflake: e.id as string,
+      guild_snowflake: guild,
+      user_snowflake: developer,
+    });
+    const res = await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}/users?with_member=true`), {
+      headers: botHeaders(),
+    });
     const users = await json<Array<Record<string, unknown>>>(res);
     expect(users[0].member).toBeDefined();
     expect(Array.isArray((users[0].member as Record<string, unknown>).roles)).toBe(true);
@@ -488,7 +523,11 @@ describe("guild-scheduled-event.mdx — Subscribers & Get Event Users", () => {
     const u3 = createUser(ds, { username: "sub-c", snowflake: "100000000000000003" });
     for (const u of [u3, u1, u2]) {
       addGuildMember(ds, guild, u.snowflake);
-      ds.scheduledEventUsers.insert({ event_snowflake: e.id as string, guild_snowflake: guild, user_snowflake: u.snowflake });
+      ds.scheduledEventUsers.insert({
+        event_snowflake: e.id as string,
+        guild_snowflake: guild,
+        user_snowflake: u.snowflake,
+      });
     }
     // limit=2 -> first two by ascending user id.
     const limited = (await (
@@ -498,12 +537,16 @@ describe("guild-scheduled-event.mdx — Subscribers & Get Event Users", () => {
     expect(limited.map((x) => x.user.id)).toEqual([u1.snowflake, u2.snowflake]);
     // after the first user -> the rest in ascending order.
     const afterFirst = (await (
-      await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}/users?after=${u1.snowflake}`), { headers: botHeaders() })
+      await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}/users?after=${u1.snowflake}`), {
+        headers: botHeaders(),
+      })
     ).json()) as Array<{ user: { id: string } }>;
     expect(afterFirst.map((x) => x.user.id)).toEqual([u2.snowflake, u3.snowflake]);
     // before the last user -> users with smaller ids.
     const beforeLast = (await (
-      await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}/users?before=${u3.snowflake}`), { headers: botHeaders() })
+      await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}/users?before=${u3.snowflake}`), {
+        headers: botHeaders(),
+      })
     ).json()) as Array<{ user: { id: string } }>;
     expect(beforeLast.map((x) => x.user.id)).toEqual([u1.snowflake, u2.snowflake]);
   });
@@ -527,7 +570,9 @@ describe("guild-scheduled-event.mdx — Subscribers & Get Event Users", () => {
     expect(subscribed).toBe(true);
     // user_count reflects the subscription.
     const got = (await (
-      await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}?with_user_count=true`), { headers: botHeaders() })
+      await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}?with_user_count=true`), {
+        headers: botHeaders(),
+      })
     ).json()) as { user_count: number };
     expect(got.user_count).toBe(1);
     // USER_ADD gateway event fired.
@@ -543,7 +588,10 @@ describe("guild-scheduled-event.mdx — Subscribers & Get Event Users", () => {
     const { json: e } = await createEvent(app, guild, externalBody());
     const botSnowflake = ds.applications.all()[0]!.bot_user_snowflake;
     // First subscribe.
-    await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}/users/@me`), { method: "PUT", headers: botHeaders() });
+    await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}/users/@me`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     const { events, unsubscribe } = captureEvents(store);
     const res = await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}/users/@me`), {
       method: "DELETE",
@@ -657,17 +705,21 @@ describe("guild-scheduled-event.mdx — G2: recurrence_rule non-settable fields 
   it("strips count, end, and by_year_day from recurrence_rule on create", async () => {
     const { app, store } = createDiscordTestApp();
     const { guild } = ctx(store);
-    const { res, json: e } = await createEvent(app, guild, externalBody({
-      recurrence_rule: {
-        start: START,
-        frequency: 2,
-        interval: 1,
-        by_weekday: [2],
-        count: 5,
-        end: END,
-        by_year_day: [1, 2, 3],
-      },
-    }));
+    const { res, json: e } = await createEvent(
+      app,
+      guild,
+      externalBody({
+        recurrence_rule: {
+          start: START,
+          frequency: 2,
+          interval: 1,
+          by_weekday: [2],
+          count: 5,
+          end: END,
+          by_year_day: [1, 2, 3],
+        },
+      }),
+    );
     expect(res.status).toBe(201);
     const rule = e.recurrence_rule as Record<string, unknown>;
     expect("count" in rule).toBe(false);
@@ -682,13 +734,15 @@ describe("guild-scheduled-event.mdx — G2: recurrence_rule non-settable fields 
     const { app, store } = createDiscordTestApp();
     const { guild } = ctx(store);
     const { json: e } = await createEvent(app, guild, externalBody());
-    const patched = (await (await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}`), {
-      method: "PATCH",
-      headers: botHeaders(),
-      body: JSON.stringify({
-        recurrence_rule: { start: START, frequency: 3, interval: 1, by_weekday: [0], count: 99, by_year_day: [7] },
-      }),
-    })).json()) as Record<string, unknown>;
+    const patched = (await (
+      await app.request(api(`/guilds/${guild}/scheduled-events/${e.id}`), {
+        method: "PATCH",
+        headers: botHeaders(),
+        body: JSON.stringify({
+          recurrence_rule: { start: START, frequency: 3, interval: 1, by_weekday: [0], count: 99, by_year_day: [7] },
+        }),
+      })
+    ).json()) as Record<string, unknown>;
     const rule = patched.recurrence_rule as Record<string, unknown>;
     expect("count" in rule).toBe(false);
     expect("by_year_day" in rule).toBe(false);
@@ -757,7 +811,11 @@ describe("guild-scheduled-event.mdx — G4: channel_id validation for STAGE/VOIC
   it("accepts STAGE_INSTANCE event with a stage channel (type 13)", async () => {
     const { app, store } = createDiscordTestApp();
     const { guild, stageChannel } = ctx(store);
-    const { res, json: e } = await createEvent(app, guild, { ...voiceBody(stageChannel), entity_type: 1, channel_id: stageChannel });
+    const { res, json: e } = await createEvent(app, guild, {
+      ...voiceBody(stageChannel),
+      entity_type: 1,
+      channel_id: stageChannel,
+    });
     expect(res.status).toBe(201);
     expect(e.entity_type).toBe(1);
   });
@@ -830,7 +888,12 @@ describe("guild-scheduled-event.mdx — per-occurrence exceptions", () => {
       body: JSON.stringify({ original_scheduled_start_time: START, scheduled_start_time: END, is_canceled: false }),
     });
     expect(createRes.status).toBe(200);
-    const ex = await json<{ event_id: string; event_exception_id: string; scheduled_start_time: string; is_canceled: boolean }>(createRes);
+    const ex = await json<{
+      event_id: string;
+      event_exception_id: string;
+      scheduled_start_time: string;
+      is_canceled: boolean;
+    }>(createRes);
     expect(ex.event_id).toBe(eventId);
     expect(ex.scheduled_start_time).toBe(END);
     expect(ex.is_canceled).toBe(false);

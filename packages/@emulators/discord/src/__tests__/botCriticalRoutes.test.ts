@@ -6,7 +6,11 @@ function ids(store: ReturnType<typeof createDiscordTestApp>["store"]) {
   return seededIds(store);
 }
 
-async function createRole(app: ReturnType<typeof createDiscordTestApp>["app"], guild: string, name: string): Promise<string> {
+async function createRole(
+  app: ReturnType<typeof createDiscordTestApp>["app"],
+  guild: string,
+  name: string,
+): Promise<string> {
   const res = await app.request(api(`/guilds/${guild}/roles`), {
     method: "POST",
     headers: botHeaders(),
@@ -21,14 +25,24 @@ describe("member + role management", () => {
     const { guild, bot } = ids(store);
     const roleId = await createRole(app, guild, "VIP");
 
-    const add = await app.request(api(`/guilds/${guild}/members/${bot}/roles/${roleId}`), { method: "PUT", headers: botHeaders() });
+    const add = await app.request(api(`/guilds/${guild}/members/${bot}/roles/${roleId}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     expect(add.status).toBe(204);
-    let member = await json<{ roles: string[] }>(await app.request(api(`/guilds/${guild}/members/${bot}`), { headers: botHeaders() }));
+    let member = await json<{ roles: string[] }>(
+      await app.request(api(`/guilds/${guild}/members/${bot}`), { headers: botHeaders() }),
+    );
     expect(member.roles).toContain(roleId);
 
-    const remove = await app.request(api(`/guilds/${guild}/members/${bot}/roles/${roleId}`), { method: "DELETE", headers: botHeaders() });
+    const remove = await app.request(api(`/guilds/${guild}/members/${bot}/roles/${roleId}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(remove.status).toBe(204);
-    member = await json<{ roles: string[] }>(await app.request(api(`/guilds/${guild}/members/${bot}`), { headers: botHeaders() }));
+    member = await json<{ roles: string[] }>(
+      await app.request(api(`/guilds/${guild}/members/${bot}`), { headers: botHeaders() }),
+    );
     expect(member.roles).not.toContain(roleId);
   });
 
@@ -42,14 +56,18 @@ describe("member + role management", () => {
     });
     expect(res.status).toBe(200);
     expect((await json<{ nick: string }>(res)).nick).toBe("Botster");
-    const member = await json<{ nick: string }>(await app.request(api(`/guilds/${guild}/members/${bot}`), { headers: botHeaders() }));
+    const member = await json<{ nick: string }>(
+      await app.request(api(`/guilds/${guild}/members/${bot}`), { headers: botHeaders() }),
+    );
     expect(member.nick).toBe("Botster");
   });
 
   it("searches members by username prefix", async () => {
     const { app, store } = createDiscordTestApp();
     const { guild } = ids(store);
-    const res = await app.request(api(`/guilds/${guild}/members/search?query=emul&limit=10`), { headers: botHeaders() });
+    const res = await app.request(api(`/guilds/${guild}/members/search?query=emul&limit=10`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     const members = await json<Array<{ user: { username: string } }>>(res);
     expect(members.some((m) => m.user.username === "emulate-bot")).toBe(true);
@@ -72,7 +90,9 @@ describe("member + role management", () => {
     expect(reorder.status).toBe(200);
     expect(getDiscordStore(store).roles.findOneBy("snowflake", roleId)!.position).toBe(3);
 
-    const counts = await json<Record<string, number>>(await app.request(api(`/guilds/${guild}/roles/member-counts`), { headers: botHeaders() }));
+    const counts = await json<Record<string, number>>(
+      await app.request(api(`/guilds/${guild}/roles/member-counts`), { headers: botHeaders() }),
+    );
     expect(counts[roleId]).toBe(1);
   });
 
@@ -96,7 +116,9 @@ describe("member + role management", () => {
     });
     expect(res.status).toBe(200);
     expect((await json<{ banned_users: string[] }>(res)).banned_users).toContain(developer);
-    const bans = await json<Array<{ user: { id: string } }>>(await app.request(api(`/guilds/${guild}/bans`), { headers: botHeaders() }));
+    const bans = await json<Array<{ user: { id: string } }>>(
+      await app.request(api(`/guilds/${guild}/bans`), { headers: botHeaders() }),
+    );
     expect(bans.some((b) => b.user.id === developer)).toBe(true);
   });
 
@@ -110,9 +132,13 @@ describe("member + role management", () => {
     });
     expect(res.status).toBe(204);
     // The ban record and the audit entry both carry the decoded reason.
-    const ban = getDiscordStore(store).bans.findBy("guild_snowflake", guild).find((b) => b.user_snowflake === developer)!;
+    const ban = getDiscordStore(store)
+      .bans.findBy("guild_snowflake", guild)
+      .find((b) => b.user_snowflake === developer)!;
     expect(ban.reason).toBe("spamming links");
-    const log = await json<{ audit_log_entries: Array<{ reason?: string }> }>(await app.request(api(`/guilds/${guild}/audit-logs?action_type=22`), { headers: botHeaders() }));
+    const log = await json<{ audit_log_entries: Array<{ reason?: string }> }>(
+      await app.request(api(`/guilds/${guild}/audit-logs?action_type=22`), { headers: botHeaders() }),
+    );
     expect(log.audit_log_entries[0]?.reason).toBe("spamming links");
   });
 
@@ -124,7 +150,11 @@ describe("member + role management", () => {
 
     const leave = await app.request(api(`/users/@me/guilds/${guild}`), { method: "DELETE", headers: botHeaders() });
     expect(leave.status).toBe(204);
-    expect(getDiscordStore(store).members.findBy("guild_snowflake", guild).some((m) => m.user_snowflake === bot)).toBe(false);
+    expect(
+      getDiscordStore(store)
+        .members.findBy("guild_snowflake", guild)
+        .some((m) => m.user_snowflake === bot),
+    ).toBe(false);
   });
 });
 
@@ -138,24 +168,36 @@ describe("channel permissions, crosspost, follow, pins, recipients", () => {
       body: JSON.stringify({ type: 1, allow: "1024", deny: "0" }),
     });
     expect(put.status).toBe(204);
-    const afterPut = await json<{ permission_overwrites: Array<{ id: string; allow: string }> }>(await app.request(api(`/channels/${general}`), { headers: botHeaders() }));
+    const afterPut = await json<{ permission_overwrites: Array<{ id: string; allow: string }> }>(
+      await app.request(api(`/channels/${general}`), { headers: botHeaders() }),
+    );
     expect(afterPut.permission_overwrites.find((o) => o.id === bot)?.allow).toBe("1024");
 
-    const del = await app.request(api(`/channels/${general}/permissions/${bot}`), { method: "DELETE", headers: botHeaders() });
+    const del = await app.request(api(`/channels/${general}/permissions/${bot}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(del.status).toBe(204);
-    const afterDel = await json<{ permission_overwrites: Array<{ id: string }> }>(await app.request(api(`/channels/${general}`), { headers: botHeaders() }));
+    const afterDel = await json<{ permission_overwrites: Array<{ id: string }> }>(
+      await app.request(api(`/channels/${general}`), { headers: botHeaders() }),
+    );
     expect(afterDel.permission_overwrites.some((o) => o.id === bot)).toBe(false);
   });
 
   it("crossposts a message (sets the CROSSPOSTED flag)", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ids(store);
-    const msg = await json<{ id: string }>(await app.request(api(`/channels/${general}/messages`), {
+    const msg = await json<{ id: string }>(
+      await app.request(api(`/channels/${general}/messages`), {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ content: "announce" }),
+      }),
+    );
+    const res = await app.request(api(`/channels/${general}/messages/${msg.id}/crosspost`), {
       method: "POST",
       headers: botHeaders(),
-      body: JSON.stringify({ content: "announce" }),
-    }));
-    const res = await app.request(api(`/channels/${general}/messages/${msg.id}/crosspost`), { method: "POST", headers: botHeaders() });
+    });
     expect(res.status).toBe(200);
     // CROSSPOSTED is message flag 1 << 0 per discord-api-types.
     expect((await json<{ flags: number }>(res)).flags & 1).toBe(1);
@@ -178,27 +220,42 @@ describe("channel permissions, crosspost, follow, pins, recipients", () => {
   it("pins and unpins via the current pins API", async () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ids(store);
-    const msg = await json<{ id: string }>(await app.request(api(`/channels/${general}/messages`), {
-      method: "POST",
-      headers: botHeaders(),
-      body: JSON.stringify({ content: "pin me" }),
-    }));
+    const msg = await json<{ id: string }>(
+      await app.request(api(`/channels/${general}/messages`), {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ content: "pin me" }),
+      }),
+    );
 
-    const pin = await app.request(api(`/channels/${general}/messages/pins/${msg.id}`), { method: "PUT", headers: botHeaders() });
+    const pin = await app.request(api(`/channels/${general}/messages/pins/${msg.id}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     expect(pin.status).toBe(204);
-    let pins = await json<{ items: Array<{ message: { id: string } }> }>(await app.request(api(`/channels/${general}/messages/pins`), { headers: botHeaders() }));
+    let pins = await json<{ items: Array<{ message: { id: string } }> }>(
+      await app.request(api(`/channels/${general}/messages/pins`), { headers: botHeaders() }),
+    );
     expect(pins.items.some((p) => p.message.id === msg.id)).toBe(true);
 
-    const unpin = await app.request(api(`/channels/${general}/messages/pins/${msg.id}`), { method: "DELETE", headers: botHeaders() });
+    const unpin = await app.request(api(`/channels/${general}/messages/pins/${msg.id}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(unpin.status).toBe(204);
-    pins = await json<{ items: Array<{ message: { id: string } }> }>(await app.request(api(`/channels/${general}/messages/pins`), { headers: botHeaders() }));
+    pins = await json<{ items: Array<{ message: { id: string } }> }>(
+      await app.request(api(`/channels/${general}/messages/pins`), { headers: botHeaders() }),
+    );
     expect(pins.items.some((p) => p.message.id === msg.id)).toBe(false);
   });
 
   it("adds a group-DM recipient and sets voice status", async () => {
     const { app, store } = createDiscordTestApp();
     const { general, developer } = ids(store);
-    const add = await app.request(api(`/channels/${general}/recipients/${developer}`), { method: "PUT", headers: botHeaders() });
+    const add = await app.request(api(`/channels/${general}/recipients/${developer}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     expect(add.status).toBe(204);
     expect(getDiscordStore(store).channels.findOneBy("snowflake", general)!.recipient_snowflakes).toContain(developer);
 

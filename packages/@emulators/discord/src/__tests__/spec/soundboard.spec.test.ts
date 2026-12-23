@@ -43,7 +43,7 @@ async function createSound(
     headers: botHeaders(),
     body: JSON.stringify(body),
   });
-  return { res, sound: await json(res)};
+  return { res, sound: await json(res) };
 }
 
 describe("soundboard.mdx — Soundboard Sound object", () => {
@@ -342,7 +342,7 @@ describe("soundboard.mdx — S-1/S-2/S-3 validation fixes", () => {
     });
     // Bot is denied when it lacks both CREATE_GUILD_EXPRESSIONS and MANAGE_GUILD_EXPRESSIONS.
     expect(res.status).toBe(403);
-    expect((await res.json() as { code?: number }).code).toBe(50013);
+    expect(((await res.json()) as { code?: number }).code).toBe(50013);
   });
 
   it("[S-2] user field is present when caller has expression permissions (via @everyone)", async () => {
@@ -352,8 +352,10 @@ describe("soundboard.mdx — S-1/S-2/S-3 validation fixes", () => {
     const { sound: created } = await createSound(app, guild);
     expect((created.user as Record<string, unknown>).id).toBe(application.bot_user_snowflake);
     // Verify it's also included in GET.
-    const res = await app.request(api(`/guilds/${guild}/soundboard-sounds/${created.sound_id}`), { headers: botHeaders() });
-    const s = await res.json() as Record<string, unknown>;
+    const res = await app.request(api(`/guilds/${guild}/soundboard-sounds/${created.sound_id}`), {
+      headers: botHeaders(),
+    });
+    const s = (await res.json()) as Record<string, unknown>;
     expect(s.user).not.toBeNull();
   });
 
@@ -366,7 +368,7 @@ describe("soundboard.mdx — S-1/S-2/S-3 validation fixes", () => {
       body: JSON.stringify({ source_guild_id: "123" }),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 
   it("[S-4] Create without `sound` data uri returns 400 Invalid Form Body (50035)", async () => {
@@ -378,7 +380,7 @@ describe("soundboard.mdx — S-1/S-2/S-3 validation fixes", () => {
       body: JSON.stringify({ name: "nosound" }),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 });
 

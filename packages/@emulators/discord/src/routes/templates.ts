@@ -97,7 +97,8 @@ function serializeSourceGuild(ds: DiscordStore, sourceGuildSnowflake: string): R
     afk_timeout: guild.afk_timeout,
     roles: serializedRoles,
     channels: serializedChannels,
-    afk_channel_id: guild.afk_channel_snowflake != null ? (channelIdMap.get(guild.afk_channel_snowflake) ?? null) : null,
+    afk_channel_id:
+      guild.afk_channel_snowflake != null ? (channelIdMap.get(guild.afk_channel_snowflake) ?? null) : null,
     system_channel_id:
       guild.system_channel_snowflake != null ? (channelIdMap.get(guild.system_channel_snowflake) ?? null) : null,
     system_channel_flags: guild.system_channel_flags ?? 0,
@@ -109,7 +110,7 @@ function toAPITemplate(t: DiscordGuildTemplate, ds: DiscordStore): APITemplate {
   const creator = t.creator_snowflake ? ds.users.findOneBy("snowflake", t.creator_snowflake) : null;
   // T2: Use the stored synced_at (set only on Sync) as updated_at, so auto-bumped
   // updated_at from Collection.update() doesn't leak through on Modify.
-  const updatedAt = (t as unknown as Record<string, unknown>).synced_at as string | undefined ?? t.updated_at;
+  const updatedAt = ((t as unknown as Record<string, unknown>).synced_at as string | undefined) ?? t.updated_at;
   // T1: Compute is_dirty by comparing the source guild's updated_at against the last sync time.
   const sourceGuild = ds.guilds.findOneBy("snowflake", t.source_guild_snowflake);
   let isDirty: boolean | null = null;
@@ -157,18 +158,20 @@ export function templatesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.get("/api/v:version/guilds/:guildId/templates", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     // T6: Require MANAGE_GUILD permission.
     const permErr = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId });
     if (permErr) return permErr;
-    return c.json(
-      ds.guildTemplates.findBy("source_guild_snowflake", guildId).map((t) => toAPITemplate(t, ds)),
-    );
+    return c.json(ds.guildTemplates.findBy("source_guild_snowflake", guildId).map((t) => toAPITemplate(t, ds)));
   });
 
   app.post("/api/v:version/guilds/:guildId/templates", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     if (!ds.guilds.findOneBy("snowflake", guildId)) return notFound(c);
     // T6: Require MANAGE_GUILD permission.
@@ -199,7 +202,9 @@ export function templatesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.put("/api/v:version/guilds/:guildId/templates/:code", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     // T6: Require MANAGE_GUILD permission.
     const permErr = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId });
@@ -213,7 +218,9 @@ export function templatesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.patch("/api/v:version/guilds/:guildId/templates/:code", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     // T6: Require MANAGE_GUILD permission.
     const permErr = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId });
@@ -248,7 +255,9 @@ export function templatesRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.delete("/api/v:version/guilds/:guildId/templates/:code", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     // T6: Require MANAGE_GUILD permission.
     const permErr = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageGuild, { guildId });
@@ -262,7 +271,9 @@ export function templatesRoutes(ctx: DiscordRouteContext): void {
 
   // Create a new guild from a template.
   app.post("/api/v:version/guilds/templates/:code", async (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const template = ds.guildTemplates.findOneBy("code", c.req.param("code"));
     if (!template) return notFound(c);
     const body = (await c.req.json().catch(() => ({}))) as { name?: string };
@@ -279,11 +290,14 @@ export function templatesRoutes(ctx: DiscordRouteContext): void {
     if (snapshot) {
       const guildPatch: Record<string, unknown> = {};
       if (typeof snapshot.verification_level === "number") guildPatch.verification_level = snapshot.verification_level;
-      if (typeof snapshot.default_message_notifications === "number") guildPatch.default_message_notifications = snapshot.default_message_notifications;
-      if (typeof snapshot.explicit_content_filter === "number") guildPatch.explicit_content_filter = snapshot.explicit_content_filter;
+      if (typeof snapshot.default_message_notifications === "number")
+        guildPatch.default_message_notifications = snapshot.default_message_notifications;
+      if (typeof snapshot.explicit_content_filter === "number")
+        guildPatch.explicit_content_filter = snapshot.explicit_content_filter;
       if (typeof snapshot.preferred_locale === "string") guildPatch.preferred_locale = snapshot.preferred_locale;
       if (typeof snapshot.afk_timeout === "number") guildPatch.afk_timeout = snapshot.afk_timeout;
-      if (typeof snapshot.system_channel_flags === "number") guildPatch.system_channel_flags = snapshot.system_channel_flags;
+      if (typeof snapshot.system_channel_flags === "number")
+        guildPatch.system_channel_flags = snapshot.system_channel_flags;
       if (Object.keys(guildPatch).length > 0) {
         ds.guilds.update(guild.id, guildPatch as Parameters<typeof ds.guilds.update>[1]);
       }
@@ -330,9 +344,8 @@ export function templatesRoutes(ctx: DiscordRouteContext): void {
       // Pass 2: non-category channels.
       for (const snapCh of snapshotChannels) {
         if (snapCh.type === ChannelType.GuildCategory) continue;
-        const parentSnowflake = snapCh.parent_id != null
-          ? (channelIdMap.get(snapCh.parent_id as number) ?? null)
-          : null;
+        const parentSnowflake =
+          snapCh.parent_id != null ? (channelIdMap.get(snapCh.parent_id as number) ?? null) : null;
         const ch = createChannel(ds, {
           name: typeof snapCh.name === "string" ? snapCh.name : "channel",
           type: typeof snapCh.type === "number" ? snapCh.type : ChannelType.GuildText,
@@ -352,7 +365,9 @@ export function templatesRoutes(ctx: DiscordRouteContext): void {
       if (snapshot.system_channel_id != null) {
         const realSystemChannel = channelIdMap.get(snapshot.system_channel_id as number);
         if (realSystemChannel) {
-          ds.guilds.update(guild.id, { system_channel_snowflake: realSystemChannel } as Parameters<typeof ds.guilds.update>[1]);
+          ds.guilds.update(guild.id, { system_channel_snowflake: realSystemChannel } as Parameters<
+            typeof ds.guilds.update
+          >[1]);
         }
       }
 
@@ -360,14 +375,21 @@ export function templatesRoutes(ctx: DiscordRouteContext): void {
       if (snapshot.afk_channel_id != null) {
         const realAfkChannel = channelIdMap.get(snapshot.afk_channel_id as number);
         if (realAfkChannel) {
-          ds.guilds.update(guild.id, { afk_channel_snowflake: realAfkChannel } as Parameters<typeof ds.guilds.update>[1]);
+          ds.guilds.update(guild.id, { afk_channel_snowflake: realAfkChannel } as Parameters<
+            typeof ds.guilds.update
+          >[1]);
         }
       }
     } else {
       // Fallback: no snapshot, seed a minimal guild.
       createRole(ds, guild.snowflake, { name: "Member" });
       const category = createChannel(ds, { name: "Text Channels", type: 4, guildSnowflake: guild.snowflake });
-      createChannel(ds, { name: "general", type: 0, guildSnowflake: guild.snowflake, parentSnowflake: category.snowflake });
+      createChannel(ds, {
+        name: "general",
+        type: 0,
+        guildSnowflake: guild.snowflake,
+        parentSnowflake: category.snowflake,
+      });
     }
 
     ds.guildTemplates.update(template.id, { usage_count: template.usage_count + 1 });

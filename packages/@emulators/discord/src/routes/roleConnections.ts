@@ -64,7 +64,9 @@ export function roleConnectionsRoutes(ctx: DiscordRouteContext): void {
 
   // Application role-connection metadata records.
   app.get("/api/v:version/applications/:appId/role-connections/metadata", (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     // A1: Must resolve strictly by appId — do NOT fall back to all()[0].
     const application = ds.applications.findOneBy("snowflake", c.req.param("appId"));
     if (!application) return discordError(c, 404, "Unknown Application", 10002);
@@ -72,13 +74,19 @@ export function roleConnectionsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.put("/api/v:version/applications/:appId/role-connections/metadata", async (c) => {
-    const g = requireBot(c, store); if (g instanceof Response) return g; const { ds } = g;
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { ds } = g;
     // A1: Must resolve strictly by appId — do NOT fall back to all()[0].
     const application = ds.applications.findOneBy("snowflake", c.req.param("appId"));
     if (!application) return discordError(c, 404, "Unknown Application", 10002);
     // A3: A non-array body must return 50035, not silently coerce to [].
     let body: unknown;
-    try { body = await c.req.json(); } catch { body = undefined; }
+    try {
+      body = await c.req.json();
+    } catch {
+      body = undefined;
+    }
     if (!Array.isArray(body)) return invalidFormBody(c, { "": "This field must be an array." });
     const records = body as unknown[];
     const errors = validateMetadataRecords(records);
@@ -89,7 +97,9 @@ export function roleConnectionsRoutes(ctx: DiscordRouteContext): void {
 
   // The authed user's application role connection.
   app.get("/api/v:version/users/@me/applications/:appId/role-connection", (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const scopeErr = requireScope(c, store, auth, "role_connections.write");
     if (scopeErr) return scopeErr;
     const appId = c.req.param("appId");
@@ -104,7 +114,9 @@ export function roleConnectionsRoutes(ctx: DiscordRouteContext): void {
   });
 
   app.put("/api/v:version/users/@me/applications/:appId/role-connection", async (c) => {
-    const g = requireUser(c, store); if (g instanceof Response) return g; const { auth, ds } = g;
+    const g = requireUser(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
     const scopeErr = requireScope(c, store, auth, "role_connections.write");
     if (scopeErr) return scopeErr;
     const appId = c.req.param("appId");

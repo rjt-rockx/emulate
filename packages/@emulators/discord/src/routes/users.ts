@@ -181,7 +181,13 @@ export function usersRoutes(ctx: DiscordRouteContext): void {
         d: { guild_id: guildId, user: toAPIUser(user) },
       });
       // The leaving user/bot sees the guild become unavailable (targeted: only it leaves).
-      bus.publish({ t: "GUILD_DELETE", guildId, requiredIntents: 0, targetUserId: user.snowflake, d: { id: guildId, unavailable: false } });
+      bus.publish({
+        t: "GUILD_DELETE",
+        guildId,
+        requiredIntents: 0,
+        targetUserId: user.snowflake,
+        d: { id: guildId, unavailable: false },
+      });
     }
     return new Response(null, { status: 204 });
   });
@@ -224,12 +230,14 @@ export function usersRoutes(ctx: DiscordRouteContext): void {
 
       // Reuse an existing group DM with the same member set if present.
       const memberSet = new Set(allMembers);
-      const existing = ds.channels.all().find(
-        (ch) =>
-          ch.type === ChannelType.GroupDM &&
-          ch.recipient_snowflakes.length === allMembers.length &&
-          ch.recipient_snowflakes.every((s) => memberSet.has(s)),
-      );
+      const existing = ds.channels
+        .all()
+        .find(
+          (ch) =>
+            ch.type === ChannelType.GroupDM &&
+            ch.recipient_snowflakes.length === allMembers.length &&
+            ch.recipient_snowflakes.every((s) => memberSet.has(s)),
+        );
       if (existing) return c.json(toAPIChannel(existing, ds));
 
       const gdmName = Object.keys(nicks).length > 0 ? (Object.values(nicks)[0] ?? "") : "";
@@ -242,7 +250,12 @@ export function usersRoutes(ctx: DiscordRouteContext): void {
       });
       const created = ds.channels.findOneBy("snowflake", gdmRaw.snowflake)!;
       // U1: Publish CHANNEL_CREATE event for a new group DM.
-      bus.publish({ t: "CHANNEL_CREATE", guildId: null, requiredIntents: Intents.DirectMessages, d: toAPIChannel(created, ds) });
+      bus.publish({
+        t: "CHANNEL_CREATE",
+        guildId: null,
+        requiredIntents: Intents.DirectMessages,
+        d: toAPIChannel(created, ds),
+      });
       return c.json(toAPIChannel(created, ds));
     }
 

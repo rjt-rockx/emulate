@@ -129,7 +129,9 @@ describe("voice-connections.mdx — Handshake lifecycle", () => {
     const { ws, next } = await connectVoice(`${emu.gatewayUrl}voice?v=8`);
     sockets.push(ws);
     await next(); // Hello
-    ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }));
+    ws.send(
+      JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }),
+    );
     const ready = await next();
     const modes = (ready.d as { modes: string[] }).modes;
     // "You must support aead_xchacha20_poly1305_rtpsize."
@@ -143,7 +145,9 @@ describe("voice-connections.mdx — Handshake lifecycle", () => {
     const { ws, next } = await connectVoice(`${emu.gatewayUrl}voice?v=8`);
     sockets.push(ws);
     await next(); // Hello
-    ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }));
+    ws.send(
+      JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }),
+    );
     await next(); // Ready
 
     ws.send(
@@ -174,7 +178,9 @@ describe("voice-connections.mdx — Handshake lifecycle", () => {
     const { ws, next } = await connectVoice(`${emu.gatewayUrl}voice?v=8`);
     sockets.push(ws);
     await next(); // Hello
-    ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }));
+    ws.send(
+      JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }),
+    );
     const ready = await next();
     const modes = (ready.d as { modes: string[] }).modes;
     ws.send(
@@ -195,7 +201,9 @@ describe("voice-connections.mdx — Handshake lifecycle", () => {
     // 1. Hello (op 8)
     expect((await next()).op).toBe(VoiceOpcodes.Hello);
     // 2. Identify (op 0) -> Ready (op 2)
-    ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }));
+    ws.send(
+      JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }),
+    );
     expect((await next()).op).toBe(VoiceOpcodes.Ready);
     // 3. Select Protocol (op 1) -> Session Description (op 4)
     ws.send(
@@ -225,7 +233,9 @@ describe("voice-connections.mdx — Heartbeating", () => {
     const { ws, next } = await connectVoice(`${emu.gatewayUrl}voice?v=4`);
     sockets.push(ws);
     await next(); // Hello
-    ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }));
+    ws.send(
+      JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }),
+    );
     await next(); // Ready
 
     ws.send(JSON.stringify({ op: VoiceOpcodes.Heartbeat, d: 1501184119561 }));
@@ -240,7 +250,9 @@ describe("voice-connections.mdx — Heartbeating", () => {
     const { ws, next } = await connectVoice(`${emu.gatewayUrl}voice?v=8`);
     sockets.push(ws);
     await next(); // Hello
-    ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }));
+    ws.send(
+      JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }),
+    );
     await next(); // Ready
 
     const nonce = 1501184119999;
@@ -267,7 +279,9 @@ describe("voice-connections.mdx — Speaking", () => {
     const { ws, next } = await connectVoice(`${emu.gatewayUrl}voice?v=4`);
     sockets.push(ws);
     await next(); // Hello
-    ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }));
+    ws.send(
+      JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }),
+    );
     await next(); // Ready
 
     // speaking = 5 means Priority (1<<2) | Microphone (1<<0), per the bitmask in the doc.
@@ -321,7 +335,9 @@ describe("voice-connections.mdx — IP Discovery", () => {
     const { ws, next } = await connectVoice(`${emu.gatewayUrl}voice?v=8`);
     sockets.push(ws);
     await next(); // Hello
-    ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }));
+    ws.send(
+      JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: "2", session_id: "s", token: "t" } }),
+    );
     const ready = await next();
     const { ssrc, ip, port } = ready.d as { ssrc: number; ip: string; port: number };
 
@@ -377,7 +393,10 @@ describe("voice-connections.mdx — RTP relay", () => {
       sockets.push(ws);
       await next(); // Hello
       ws.send(
-        JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "guild-relay", user_id: userId, session_id: "s", token: "t" } }),
+        JSON.stringify({
+          op: VoiceOpcodes.Identify,
+          d: { server_id: "guild-relay", user_id: userId, session_id: "s", token: "t" },
+        }),
       );
       const ready = await next();
       return { ws, ...(ready.d as { ssrc: number; ip: string; port: number }) };

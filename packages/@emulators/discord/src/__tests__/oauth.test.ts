@@ -80,7 +80,11 @@ describe("discord oauth2", () => {
     const tokenRes = await app.request(api("/oauth2/token"), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "client_credentials", client_id: "cid", client_secret: "wrong" }).toString(),
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: "cid",
+        client_secret: "wrong",
+      }).toString(),
     });
     expect(tokenRes.status).toBe(401);
   });
@@ -90,25 +94,44 @@ describe("discord oauth2", () => {
     const res = await app.request(api("/oauth2/token"), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "client_credentials", client_id: "cid", client_secret: "secret", scope: "identify" }).toString(),
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: "cid",
+        client_secret: "secret",
+        scope: "identify",
+      }).toString(),
     });
     const token = await json<{ access_token: string; refresh_token?: string }>(res);
     expect(token.access_token).toBeTruthy();
     expect(token.refresh_token).toBeUndefined();
   });
 
-  async function issueViaCode(app: ReturnType<typeof createDiscordTestApp>["app"], store: ReturnType<typeof createDiscordTestApp>["store"]) {
+  async function issueViaCode(
+    app: ReturnType<typeof createDiscordTestApp>["app"],
+    store: ReturnType<typeof createDiscordTestApp>["store"],
+  ) {
     const dev = (await import("../store.js")).getDiscordStore(store).users.findOneBy("username", "developer")!;
     const cb = await app.request(`${TEST_BASE_URL}/oauth2/authorize/callback`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ user_id: dev.snowflake, client_id: "cid", redirect_uri: "http://localhost:3000/cb", scope: "identify guilds" }).toString(),
+      body: new URLSearchParams({
+        user_id: dev.snowflake,
+        client_id: "cid",
+        redirect_uri: "http://localhost:3000/cb",
+        scope: "identify guilds",
+      }).toString(),
     });
     const code = new URL(cb.headers.get("location")!).searchParams.get("code")!;
     const res = await app.request(api("/oauth2/token"), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "authorization_code", code, client_id: "cid", client_secret: "secret", redirect_uri: "http://localhost:3000/cb" }).toString(),
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        client_id: "cid",
+        client_secret: "secret",
+        redirect_uri: "http://localhost:3000/cb",
+      }).toString(),
     });
     return json<{ access_token: string; refresh_token: string }>(res);
   }
@@ -121,7 +144,12 @@ describe("discord oauth2", () => {
     const refreshed = await app.request(api("/oauth2/token"), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "refresh_token", client_id: "cid", client_secret: "secret", refresh_token: first.refresh_token }).toString(),
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: "cid",
+        client_secret: "secret",
+        refresh_token: first.refresh_token,
+      }).toString(),
     });
     expect(refreshed.status).toBe(200);
     const next = await json<{ access_token: string; refresh_token: string; scope: string }>(refreshed);
@@ -132,7 +160,12 @@ describe("discord oauth2", () => {
     const reuse = await app.request(api("/oauth2/token"), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "refresh_token", client_id: "cid", client_secret: "secret", refresh_token: first.refresh_token }).toString(),
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: "cid",
+        client_secret: "secret",
+        refresh_token: first.refresh_token,
+      }).toString(),
     });
     expect(reuse.status).toBe(400);
   });

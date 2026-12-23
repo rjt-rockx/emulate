@@ -317,7 +317,10 @@ describe("threads.mdx — Thread Members", () => {
     const thread = await newThread(app, general.snowflake);
     // creator already joined; leave then re-join to exercise the route.
     await app.request(api(`/channels/${thread.id}/thread-members/@me`), { method: "DELETE", headers: botHeaders() });
-    const res = await app.request(api(`/channels/${thread.id}/thread-members/@me`), { method: "PUT", headers: botHeaders() });
+    const res = await app.request(api(`/channels/${thread.id}/thread-members/@me`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(204);
     const members = getDiscordStore(store).threadMembers.findBy("thread_snowflake", thread.id);
     expect(members.some((m) => m.user_snowflake === botSnowflake)).toBe(true);
@@ -327,9 +330,15 @@ describe("threads.mdx — Thread Members", () => {
     const { app, store } = createDiscordTestApp();
     const { general, developer } = ids(store);
     const thread = await newThread(app, general.snowflake);
-    const first = await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), { method: "PUT", headers: botHeaders() });
+    const first = await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     expect(first.status).toBe(204);
-    const second = await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), { method: "PUT", headers: botHeaders() });
+    const second = await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     expect(second.status).toBe(204);
   });
 
@@ -337,9 +346,14 @@ describe("threads.mdx — Thread Members", () => {
     const { app, store } = createDiscordTestApp();
     const { general, developer } = ids(store);
     const thread = await newThread(app, general.snowflake);
-    const missing = await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), { headers: botHeaders() });
+    const missing = await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), {
+      headers: botHeaders(),
+    });
     expect(missing.status).toBe(404);
-    await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), { method: "PUT", headers: botHeaders() });
+    await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     const res = await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), { headers: botHeaders() });
     expect(res.status).toBe(200);
     const member = await json<{ id: string; user_id: string; join_timestamp: string; flags: number }>(res);
@@ -353,8 +367,13 @@ describe("threads.mdx — Thread Members", () => {
     const { app, store } = createDiscordTestApp();
     const { general, developer } = ids(store);
     const thread = await newThread(app, general.snowflake);
-    await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), { method: "PUT", headers: botHeaders() });
-    const res = await app.request(api(`/channels/${thread.id}/thread-members/${developer}?with_member=true`), { headers: botHeaders() });
+    await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
+    const res = await app.request(api(`/channels/${thread.id}/thread-members/${developer}?with_member=true`), {
+      headers: botHeaders(),
+    });
     const member = await json<{ member?: { roles: string[] } }>(res);
     expect(member.member).toBeDefined();
     expect(Array.isArray(member.member!.roles)).toBe(true);
@@ -364,7 +383,10 @@ describe("threads.mdx — Thread Members", () => {
     const { app, store } = createDiscordTestApp();
     const { general, developer, botSnowflake } = ids(store);
     const thread = await newThread(app, general.snowflake);
-    await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), { method: "PUT", headers: botHeaders() });
+    await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
     const res = await app.request(api(`/channels/${thread.id}/thread-members`), { headers: botHeaders() });
     expect(res.status).toBe(200);
     const members = await json<Array<{ user_id: string }>>(res);
@@ -376,7 +398,9 @@ describe("threads.mdx — Thread Members", () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ids(store);
     const thread = await newThread(app, general.snowflake);
-    const res = await app.request(api(`/channels/${thread.id}/thread-members?with_member=true`), { headers: botHeaders() });
+    const res = await app.request(api(`/channels/${thread.id}/thread-members?with_member=true`), {
+      headers: botHeaders(),
+    });
     const members = await json<Array<{ member?: unknown }>>(res);
     expect(members.length).toBeGreaterThan(0);
     expect(members.every((m) => m.member !== undefined)).toBe(true);
@@ -386,19 +410,36 @@ describe("threads.mdx — Thread Members", () => {
     const { app, store } = createDiscordTestApp();
     const { general, botSnowflake } = ids(store);
     const thread = await newThread(app, general.snowflake);
-    const res = await app.request(api(`/channels/${thread.id}/thread-members/@me`), { method: "DELETE", headers: botHeaders() });
+    const res = await app.request(api(`/channels/${thread.id}/thread-members/@me`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(204);
-    expect(getDiscordStore(store).threadMembers.findBy("thread_snowflake", thread.id).some((m) => m.user_snowflake === botSnowflake)).toBe(false);
+    expect(
+      getDiscordStore(store)
+        .threadMembers.findBy("thread_snowflake", thread.id)
+        .some((m) => m.user_snowflake === botSnowflake),
+    ).toBe(false);
   });
 
   it("Remove Thread Member returns 204 and removes the user", async () => {
     const { app, store } = createDiscordTestApp();
     const { general, developer } = ids(store);
     const thread = await newThread(app, general.snowflake);
-    await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), { method: "PUT", headers: botHeaders() });
-    const res = await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), { method: "DELETE", headers: botHeaders() });
+    await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), {
+      method: "PUT",
+      headers: botHeaders(),
+    });
+    const res = await app.request(api(`/channels/${thread.id}/thread-members/${developer}`), {
+      method: "DELETE",
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(204);
-    expect(getDiscordStore(store).threadMembers.findBy("thread_snowflake", thread.id).some((m) => m.user_snowflake === developer)).toBe(false);
+    expect(
+      getDiscordStore(store)
+        .threadMembers.findBy("thread_snowflake", thread.id)
+        .some((m) => m.user_snowflake === developer),
+    ).toBe(false);
   });
 });
 
@@ -420,10 +461,18 @@ describe("threads.mdx — Archived thread enumeration", () => {
     const { general } = ids(store);
     const pub = await newThread(app, general.snowflake, 11);
     // archive it
-    await app.request(api(`/channels/${pub.id}`), { method: "PATCH", headers: botHeaders(), body: JSON.stringify({ archived: true }) });
-    const res = await app.request(api(`/channels/${general.snowflake}/threads/archived/public`), { headers: botHeaders() });
+    await app.request(api(`/channels/${pub.id}`), {
+      method: "PATCH",
+      headers: botHeaders(),
+      body: JSON.stringify({ archived: true }),
+    });
+    const res = await app.request(api(`/channels/${general.snowflake}/threads/archived/public`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
-    const body = await json<{ threads: Array<{ id: string; type: number }>; members: unknown[]; has_more: boolean }>(res);
+    const body = await json<{ threads: Array<{ id: string; type: number }>; members: unknown[]; has_more: boolean }>(
+      res,
+    );
     expect(Array.isArray(body.threads)).toBe(true);
     expect(Array.isArray(body.members)).toBe(true);
     expect(typeof body.has_more).toBe("boolean");
@@ -434,7 +483,9 @@ describe("threads.mdx — Archived thread enumeration", () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ids(store);
     const active = await newThread(app, general.snowflake, 11);
-    const res = await app.request(api(`/channels/${general.snowflake}/threads/archived/public`), { headers: botHeaders() });
+    const res = await app.request(api(`/channels/${general.snowflake}/threads/archived/public`), {
+      headers: botHeaders(),
+    });
     const body = await json<{ threads: Array<{ id: string }> }>(res);
     expect(body.threads.some((t) => t.id === active.id)).toBe(false);
   });
@@ -443,8 +494,14 @@ describe("threads.mdx — Archived thread enumeration", () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ids(store);
     const priv = await newThread(app, general.snowflake, 12);
-    await app.request(api(`/channels/${priv.id}`), { method: "PATCH", headers: botHeaders(), body: JSON.stringify({ archived: true }) });
-    const res = await app.request(api(`/channels/${general.snowflake}/threads/archived/private`), { headers: botHeaders() });
+    await app.request(api(`/channels/${priv.id}`), {
+      method: "PATCH",
+      headers: botHeaders(),
+      body: JSON.stringify({ archived: true }),
+    });
+    const res = await app.request(api(`/channels/${general.snowflake}/threads/archived/private`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     const body = await json<{ threads: Array<{ id: string; type: number }> }>(res);
     expect(body.threads.some((t) => t.id === priv.id && t.type === 12)).toBe(true);
@@ -454,8 +511,14 @@ describe("threads.mdx — Archived thread enumeration", () => {
     const { app, store } = createDiscordTestApp();
     const { general } = ids(store);
     const joined = await newThread(app, general.snowflake, 12); // creator auto-joined
-    await app.request(api(`/channels/${joined.id}`), { method: "PATCH", headers: botHeaders(), body: JSON.stringify({ archived: true }) });
-    const res = await app.request(api(`/channels/${general.snowflake}/users/@me/threads/archived/private`), { headers: botHeaders() });
+    await app.request(api(`/channels/${joined.id}`), {
+      method: "PATCH",
+      headers: botHeaders(),
+      body: JSON.stringify({ archived: true }),
+    });
+    const res = await app.request(api(`/channels/${general.snowflake}/users/@me/threads/archived/private`), {
+      headers: botHeaders(),
+    });
     expect(res.status).toBe(200);
     const body = await json<{ threads: Array<{ id: string }> }>(res);
     expect(body.threads.some((t) => t.id === joined.id)).toBe(true);
@@ -482,7 +545,11 @@ describe("threads.mdx — List Active Guild Threads", () => {
         body: JSON.stringify({ name: "archived", type: 11 }),
       })
     ).json()) as { id: string };
-    await app.request(api(`/channels/${archived.id}`), { method: "PATCH", headers: botHeaders(), body: JSON.stringify({ archived: true }) });
+    await app.request(api(`/channels/${archived.id}`), {
+      method: "PATCH",
+      headers: botHeaders(),
+      body: JSON.stringify({ archived: true }),
+    });
 
     const res = await app.request(api(`/guilds/${guild}/threads/active`), { headers: botHeaders() });
     expect(res.status).toBe(200);
@@ -638,7 +705,7 @@ describe("threads.mdx — T-3 auto_archive_duration validation", () => {
       body: JSON.stringify({ name: "t", type: 11, auto_archive_duration: 4321 }),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 
   it("rejects an invalid auto_archive_duration on thread modify (50035)", async () => {
@@ -657,7 +724,7 @@ describe("threads.mdx — T-3 auto_archive_duration validation", () => {
       body: JSON.stringify({ auto_archive_duration: 999 }),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 
   it("accepts valid auto_archive_duration values {60,1440,4320,10080} on thread create", async () => {
@@ -686,7 +753,7 @@ describe("threads.mdx — T-4 Start Thread without Message type validation", () 
       body: JSON.stringify({ name: "t", type: 0 }),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 
   it("rejects type=99 (unknown) with 400/50035", async () => {
@@ -698,7 +765,7 @@ describe("threads.mdx — T-4 Start Thread without Message type validation", () 
       body: JSON.stringify({ name: "t", type: 99 }),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 
   it("accepts type=10, 11, 12 without error", async () => {
@@ -725,10 +792,10 @@ describe("threads.mdx — T-5 Forum thread applied_tags validation", () => {
     const res = await app.request(api(`/channels/${forum.snowflake}/threads`), {
       method: "POST",
       headers: botHeaders(),
-      body: JSON.stringify({ name: "post", message: { content: "x" }, applied_tags: ["1","2","3","4","5","6"] }),
+      body: JSON.stringify({ name: "post", message: { content: "x" }, applied_tags: ["1", "2", "3", "4", "5", "6"] }),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 
   it("rejects forum thread creation when REQUIRE_TAG is set and applied_tags is empty (50035)", async () => {
@@ -743,7 +810,7 @@ describe("threads.mdx — T-5 Forum thread applied_tags validation", () => {
       body: JSON.stringify({ name: "post", message: { content: "x" } }),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 
   it("allows forum thread with REQUIRE_TAG when applied_tags has >=1 entry", async () => {
@@ -772,7 +839,7 @@ describe("threads.mdx — T-6 Thread member operations require a thread channel"
       headers: botHeaders(),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 
   it("Add Thread Member on a non-thread channel returns 400/50035", async () => {
@@ -783,7 +850,7 @@ describe("threads.mdx — T-6 Thread member operations require a thread channel"
       headers: botHeaders(),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 
   it("Join Thread (@me) on an archived thread returns 403", async () => {
@@ -816,7 +883,7 @@ describe("threads.mdx — T-6 Thread member operations require a thread channel"
       headers: botHeaders(),
     });
     expect(res.status).toBe(400);
-    expect((await res.json() as { code: number }).code).toBe(50035);
+    expect(((await res.json()) as { code: number }).code).toBe(50035);
   });
 });
 
@@ -824,7 +891,11 @@ describe("threads.mdx — T-6 Thread member operations require a thread channel"
 
 describe("threads.mdx — T-1 Permission enforcement on thread routes (enforce_permissions=true)", () => {
   /** Seed a non-privileged bot token with no guild roles. */
-  function seedNoPermBot(store: ReturnType<typeof createDiscordTestApp>["store"], suffix = "", channelsToBlock: string[] = []) {
+  function seedNoPermBot(
+    store: ReturnType<typeof createDiscordTestApp>["store"],
+    suffix = "",
+    channelsToBlock: string[] = [],
+  ) {
     const ds = getDiscordStore(store);
     const { guild } = ids(store);
     const nopermsUser = createUser(ds, { username: `noperms-bot${suffix}`, global_name: "No Perms Bot" });
@@ -839,7 +910,11 @@ describe("threads.mdx — T-1 Permission enforcement on thread routes (enforce_p
       }
     }
     const tok = createToken(ds, { token: `noperms_token${suffix}`, type: "bot", userSnowflake: nopermsUser.snowflake });
-    return { nopermsUser, token: tok.token, headers: { Authorization: `Bot ${tok.token}`, "Content-Type": "application/json" } };
+    return {
+      nopermsUser,
+      token: tok.token,
+      headers: { Authorization: `Bot ${tok.token}`, "Content-Type": "application/json" },
+    };
   }
 
   it("Start Thread without Message returns 403/50013 for caller without SEND_MESSAGES", async () => {
@@ -854,7 +929,7 @@ describe("threads.mdx — T-1 Permission enforcement on thread routes (enforce_p
       body: JSON.stringify({ name: "t", type: 11 }),
     });
     expect(res.status).toBe(403);
-    expect((await res.json() as { code: number }).code).toBe(50013);
+    expect(((await res.json()) as { code: number }).code).toBe(50013);
   });
 
   it("Remove Thread Member returns 403/50013 for caller without MANAGE_THREADS", async () => {
@@ -881,6 +956,6 @@ describe("threads.mdx — T-1 Permission enforcement on thread routes (enforce_p
       headers: noPermHeaders,
     });
     expect(res.status).toBe(403);
-    expect((await res.json() as { code: number }).code).toBe(50013);
+    expect(((await res.json()) as { code: number }).code).toBe(50013);
   });
 });

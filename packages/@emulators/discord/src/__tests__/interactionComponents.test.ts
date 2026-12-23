@@ -56,7 +56,13 @@ describe("interaction component flows", () => {
       referenced_message_snowflake: null,
     });
 
-    const t = await trigger(app, { type: 3, customId: "go", componentType: 2, channelSnowflake: channel, messageSnowflake: message.snowflake });
+    const t = await trigger(app, {
+      type: 3,
+      customId: "go",
+      componentType: 2,
+      channelSnowflake: channel,
+      messageSnowflake: message.snowflake,
+    });
     expect((t.interaction.data as { custom_id: string }).custom_id).toBe("go");
     expect((t.interaction.message as { id: string }).id).toBe(message.snowflake);
 
@@ -68,12 +74,22 @@ describe("interaction component flows", () => {
   it("string select carries resolved values", async () => {
     const { app, store } = createDiscordTestApp();
     const { channel } = ctx(store);
-    const t = await trigger(app, { type: 3, customId: "pick", componentType: 3, values: ["red", "blue"], channelSnowflake: channel });
+    const t = await trigger(app, {
+      type: 3,
+      customId: "pick",
+      componentType: 3,
+      values: ["red", "blue"],
+      channelSnowflake: channel,
+    });
     expect((t.interaction.data as { values: string[] }).values).toEqual(["red", "blue"]);
 
     const cb = await callback(app, t.id, t.token, { type: 4, data: { content: "you picked red and blue" } });
     expect(cb.status).toBe(204);
-    expect(getDiscordStore(store).messages.findBy("channel_snowflake", channel).some((m) => m.content.includes("red and blue"))).toBe(true);
+    expect(
+      getDiscordStore(store)
+        .messages.findBy("channel_snowflake", channel)
+        .some((m) => m.content.includes("red and blue")),
+    ).toBe(true);
   });
 
   it("modal submit carries its components", async () => {
@@ -142,7 +158,12 @@ describe("interaction component flows", () => {
       headers: botHeaders(),
       body: JSON.stringify({ name: "Report User", type: 2 }),
     });
-    const t = await trigger(app, { type: 2, commandName: "Report User", channelSnowflake: channel, targetSnowflake: dev });
+    const t = await trigger(app, {
+      type: 2,
+      commandName: "Report User",
+      channelSnowflake: channel,
+      targetSnowflake: dev,
+    });
     const data = t.interaction.data as { target_id: string; resolved: { users: Record<string, { id: string }> } };
     expect(data.target_id).toBe(dev);
     expect(data.resolved.users[dev].id).toBe(dev);
@@ -167,7 +188,11 @@ describe("interaction component flows", () => {
     const { app, store } = createDiscordTestApp();
     const { channel } = ctx(store);
     const t = await trigger(app, { type: 2, commandName: "ping", channelSnowflake: channel });
-    const payload = t.interaction as { context: number; app_permissions: string; authorizing_integration_owners: Record<string, string> };
+    const payload = t.interaction as {
+      context: number;
+      app_permissions: string;
+      authorizing_integration_owners: Record<string, string>;
+    };
     expect(payload.context).toBe(0);
     expect(typeof payload.app_permissions).toBe("string");
     expect(payload.app_permissions).not.toBe("0");
@@ -187,7 +212,11 @@ describe("interaction component flows", () => {
     const t = await trigger(app, { type: 2, commandName: "open", channelSnowflake: channel });
     const cb = await callback(app, t.id, t.token, {
       type: 9,
-      data: { custom_id: "my_modal", title: "Hi", components: [{ type: 1, components: [{ type: 4, custom_id: "name", label: "Name", style: 1 }] }] },
+      data: {
+        custom_id: "my_modal",
+        title: "Hi",
+        components: [{ type: 1, components: [{ type: 4, custom_id: "name", label: "Name", style: 1 }] }],
+      },
     });
     expect(cb.status).toBe(204);
     // A modal response must not create a channel message.

@@ -11,31 +11,39 @@ describe("discord guild settings", () => {
   it("updates and reads widget settings", async () => {
     const { app, store } = createDiscordTestApp();
     const gid = guildId(store);
-    const patched = await json<{ enabled: boolean }>(await app.request(api(`/guilds/${gid}/widget`), {
-      method: "PATCH",
-      headers: botHeaders(),
-      body: JSON.stringify({ enabled: true }),
-    }));
+    const patched = await json<{ enabled: boolean }>(
+      await app.request(api(`/guilds/${gid}/widget`), {
+        method: "PATCH",
+        headers: botHeaders(),
+        body: JSON.stringify({ enabled: true }),
+      }),
+    );
     expect(patched.enabled).toBe(true);
-    const got = await json<{ enabled: boolean }>(await app.request(api(`/guilds/${gid}/widget`), { headers: botHeaders() }));
+    const got = await json<{ enabled: boolean }>(
+      await app.request(api(`/guilds/${gid}/widget`), { headers: botHeaders() }),
+    );
     expect(got.enabled).toBe(true);
   });
 
   it("updates the welcome screen and onboarding", async () => {
     const { app, store } = createDiscordTestApp();
     const gid = guildId(store);
-    const welcome = await json<{ description: string }>(await app.request(api(`/guilds/${gid}/welcome-screen`), {
-      method: "PATCH",
-      headers: botHeaders(),
-      body: JSON.stringify({ description: "Welcome!" }),
-    }));
+    const welcome = await json<{ description: string }>(
+      await app.request(api(`/guilds/${gid}/welcome-screen`), {
+        method: "PATCH",
+        headers: botHeaders(),
+        body: JSON.stringify({ description: "Welcome!" }),
+      }),
+    );
     expect(welcome.description).toBe("Welcome!");
 
-    const onboarding = await json<{ enabled: boolean; mode: number; guild_id: string }>(await app.request(api(`/guilds/${gid}/onboarding`), {
-      method: "PUT",
-      headers: botHeaders(),
-      body: JSON.stringify({ enabled: true, mode: 1 }),
-    }));
+    const onboarding = await json<{ enabled: boolean; mode: number; guild_id: string }>(
+      await app.request(api(`/guilds/${gid}/onboarding`), {
+        method: "PUT",
+        headers: botHeaders(),
+        body: JSON.stringify({ enabled: true, mode: 1 }),
+      }),
+    );
     expect(onboarding.enabled).toBe(true);
     expect(onboarding.mode).toBe(1);
     expect(onboarding.guild_id).toBe(gid);
@@ -81,7 +89,11 @@ describe("discord guild settings", () => {
       body: JSON.stringify({ action: "REJECTED", rejection_reason: "spam" }),
     });
     expect(rejected.status).toBe(200);
-    const body = await json<{ application_status: string; rejection_reason: string | null; reviewed_at: string | null }>(rejected);
+    const body = await json<{
+      application_status: string;
+      rejection_reason: string | null;
+      reviewed_at: string | null;
+    }>(rejected);
     expect(body.application_status).toBe("REJECTED");
     expect(body.rejection_reason).toBe("spam");
     expect(body.reviewed_at).not.toBeNull();

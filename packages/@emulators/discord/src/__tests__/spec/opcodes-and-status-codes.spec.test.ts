@@ -21,7 +21,15 @@
  */
 import { describe, it, expect, afterEach } from "vitest";
 import WebSocket from "ws";
-import { createDiscordTestApp, startDiscordTestEmulator, api, botHeaders, bearerHeaders, type RunningDiscordEmulator, json } from "../helpers.js";
+import {
+  createDiscordTestApp,
+  startDiscordTestEmulator,
+  api,
+  botHeaders,
+  bearerHeaders,
+  type RunningDiscordEmulator,
+  json,
+} from "../helpers.js";
 import { getDiscordStore } from "../../store.js";
 import { GatewayOpcodes, GatewayCloseCodes } from "../../gateway/opcodes.js";
 import { Intents } from "../../gateway/intents.js";
@@ -69,7 +77,10 @@ function connect(url: string): Promise<{ ws: WebSocket; next(timeout?: number): 
     if (queued) return Promise.resolve(queued);
     return new Promise<Frame>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("gateway message timeout")), timeout);
-      waiters.push((f) => { clearTimeout(timer); resolve(f); });
+      waiters.push((f) => {
+        clearTimeout(timer);
+        resolve(f);
+      });
     });
   };
   return new Promise((resolve, reject) => {
@@ -503,7 +514,9 @@ describe("opcodes-and-status-codes.mdx -- JSON Error Codes: Permission / validat
     const ds = getDiscordStore(store);
     const { guild } = ids(store);
     // The @everyone role shares the snowflake with the guild.
-    const everyoneId = ds.roles.findBy("guild_snowflake", guild).find((r: { name: string; snowflake: string }) => r.name === "@everyone")!.snowflake;
+    const everyoneId = ds.roles
+      .findBy("guild_snowflake", guild)
+      .find((r: { name: string; snowflake: string }) => r.name === "@everyone")!.snowflake;
     const res = await app.request(api(`/guilds/${guild}/roles/${everyoneId}`), {
       method: "DELETE",
       headers: botHeaders(),
@@ -644,7 +657,9 @@ describe("opcodes-and-status-codes.mdx -- Gateway Close Event Codes: live close-
     sockets.push(ws);
     await next(); // Hello
     const closed = new Promise<number>((resolve) => ws.once("close", (code) => resolve(code)));
-    ws.send(JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: "test_bot_token", intents: Intents.GuildMembers } }));
+    ws.send(
+      JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: "test_bot_token", intents: Intents.GuildMembers } }),
+    );
     expect(await closed).toBe(4014);
   });
 
@@ -738,17 +753,17 @@ describe("opcodes-and-status-codes.mdx -- Gateway Close Event Codes: live close-
 describe("opcodes-and-status-codes.mdx -- Gateway Opcodes: documented numeric values", () => {
   it("GatewayOpcodes exports every documented send/receive opcode at its exact value", () => {
     // Table from opcodes-and-status-codes.mdx Gateway Opcodes.
-    expect(GatewayOpcodes.Dispatch).toBe(0);           // Dispatch (Receive)
-    expect(GatewayOpcodes.Heartbeat).toBe(1);           // Heartbeat (Send/Receive)
-    expect(GatewayOpcodes.Identify).toBe(2);            // Identify (Send)
-    expect(GatewayOpcodes.PresenceUpdate).toBe(3);      // Presence Update (Send)
-    expect(GatewayOpcodes.VoiceStateUpdate).toBe(4);    // Voice State Update (Send)
-    expect(GatewayOpcodes.Resume).toBe(6);              // Resume (Send)
-    expect(GatewayOpcodes.Reconnect).toBe(7);           // Reconnect (Receive)
+    expect(GatewayOpcodes.Dispatch).toBe(0); // Dispatch (Receive)
+    expect(GatewayOpcodes.Heartbeat).toBe(1); // Heartbeat (Send/Receive)
+    expect(GatewayOpcodes.Identify).toBe(2); // Identify (Send)
+    expect(GatewayOpcodes.PresenceUpdate).toBe(3); // Presence Update (Send)
+    expect(GatewayOpcodes.VoiceStateUpdate).toBe(4); // Voice State Update (Send)
+    expect(GatewayOpcodes.Resume).toBe(6); // Resume (Send)
+    expect(GatewayOpcodes.Reconnect).toBe(7); // Reconnect (Receive)
     expect(GatewayOpcodes.RequestGuildMembers).toBe(8); // Request Guild Members (Send)
-    expect(GatewayOpcodes.InvalidSession).toBe(9);      // Invalid Session (Receive)
-    expect(GatewayOpcodes.Hello).toBe(10);              // Hello (Receive)
-    expect(GatewayOpcodes.HeartbeatAck).toBe(11);       // Heartbeat ACK (Receive)
+    expect(GatewayOpcodes.InvalidSession).toBe(9); // Invalid Session (Receive)
+    expect(GatewayOpcodes.Hello).toBe(10); // Hello (Receive)
+    expect(GatewayOpcodes.HeartbeatAck).toBe(11); // Heartbeat ACK (Receive)
     // opcodes 31 (Request Soundboard Sounds) and 43 (Request Channel Info) are
     // documented as Send-only. The emulator may not export them; skip if absent.
   });
