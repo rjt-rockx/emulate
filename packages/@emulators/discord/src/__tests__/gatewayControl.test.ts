@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
+import WebSocket from "ws";
 import { Client, Events, GatewayIntentBits, type Message } from "discord.js";
 import { startDiscordTestEmulator, api, botHeaders, json, seededIds, type RunningDiscordEmulator } from "./helpers.js";
 import type { GatewayControl } from "../gateway/server.js";
@@ -75,6 +76,19 @@ describe("POST /__emulate/gateway with a discord.js client", () => {
     expect(await control({ mute: false })).toEqual({ connected: 1, waiting: 0 });
     await say("and now");
     await expect.poll(() => received).toEqual(["ana: and now"]);
+  });
+
+  it("closes held connections when the store is reset", async () => {
+    await start();
+    await control({ disconnect: true, hold: true });
+    await client.destroy();
+    const ws = new WebSocket(emu.gatewayUrl);
+    await new Promise((resolve) => ws.once("open", resolve));
+    ws.send(JSON.stringify({ op: 2, d: { token: "test_bot_token", intents: 0 } }));
+    await expect.poll(async () => (await control({})).waiting).toBe(1);
+    const closed = new Promise((resolve) => ws.once("close", resolve));
+    emu.store.reset();
+    expect(await closed).toBe(4000);
   });
 
   it("needs a bot token", async () => {

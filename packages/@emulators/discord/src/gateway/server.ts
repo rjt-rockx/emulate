@@ -4,9 +4,9 @@ import { deflateSync } from "node:zlib";
 import { WebSocketServer, type WebSocket, type RawData } from "ws";
 import type { APIChannel } from "discord-api-types/v10";
 import { type Store } from "@emulators/core";
-import { isThreadType } from "../constants.js";
+import { ChannelType, isThreadType } from "../constants.js";
 import type { DiscordChannel } from "../entities.js";
-import { canViewChannel } from "../permissions.js";
+import { canViewChannel, canViewPrivateThread, computePermissions } from "../permissions.js";
 import { getDiscordStore } from "../store.js";
 import {
   snowflake,
@@ -73,7 +73,7 @@ export class GatewayServer {
   /** Disconnected-but-resumable sessions, keyed by Discord session id. */
   private readonly resumable = new Map<string, ResumableState>();
   /** Bots whose handshakes are held by a test, with the ones waiting to go through. */
-  private readonly held = new Map<string, Array<() => void>>();
+  private readonly held = new Map<string, Array<{ session: GatewaySession; proceed: () => void }>>();
   private readonly unsubscribe: () => void;
 
   constructor(
@@ -82,7 +82,12 @@ export class GatewayServer {
     bus: DiscordEventBus,
   ) {
     this.wss = new WebSocketServer({ noServer: true });
-    this.unsubscribe = bus.subscribe((event) => this.fanOut(event));
+    const unsubscribeBus = bus.subscribe((event) => this.fanOut(event));
+    const unsubscribeReset = store.onReset(() => this.dropHeld());
+    this.unsubscribe = () => {
+      unsubscribeBus();
+      unsubscribeReset();
+    };
   }
 
   /** Voice connections (advertised at /voice in VOICE_SERVER_UPDATE) get the voice gateway; the rest get the main one. */
@@ -577,12 +582,19 @@ export class GatewayServer {
     if (control.hold === false) {
       const waiting = this.held.get(botUserSnowflake) ?? [];
       this.held.delete(botUserSnowflake);
-      for (const proceed of waiting) proceed();
+      for (const { proceed } of waiting) proceed();
     }
     return {
       connected: [...this.sessions].filter(isBot).length,
       waiting: this.held.get(botUserSnowflake)?.length ?? 0,
     };
+  }
+
+  /** Lift every hold on a store reset. Reseeding gives bots new ids, so the clients waiting must connect afresh. */
+  private dropHeld(): void {
+    const waiting = [...this.held.values()].flat();
+    this.held.clear();
+    for (const { session } of waiting) this.closeSession(session, GatewayCloseCodes.UnknownError, "Emulator reset");
   }
 
   /** Run a handshake now, or once a test releases the bot it belongs to. */
@@ -591,9 +603,10 @@ export class GatewayServer {
     const bot = getDiscordStore(this.store).tokens.findOneBy("token", token.trim())?.user_snowflake;
     const waiting = bot ? this.held.get(bot) : undefined;
     if (!waiting) return proceed();
-    waiting.push(proceed);
+    const entry = { session, proceed };
+    waiting.push(entry);
     session.ws.once("close", () => {
-      const index = waiting.indexOf(proceed);
+      const index = waiting.indexOf(entry);
       if (index >= 0) waiting.splice(index, 1);
     });
   }
@@ -628,12 +641,32 @@ export class GatewayServer {
     event: GatewayEvent,
     deliver: (t: string, payload: unknown) => void,
   ): void {
+    const wasHidden = [...r.hiddenChannelIds];
     this.routeEvent(r, event, (payload) => deliver(event.t, payload));
     if (!event.guildId || !r.guildIds.has(event.guildId) || !CHANGES_VISIBILITY.test(event.t)) return;
     const revealed = this.syncHiddenChannels(r, event.guildId);
     if (!intentsAllow(r.intents, Intents.Guilds)) return;
     const ds = getDiscordStore(this.store);
     for (const channel of revealed) deliver("CHANNEL_UPDATE", toAPIChannel(channel, ds));
+
+    // Threads were left out while their channel was hidden, and clients drop messages in threads they do not know.
+    const channelIds = wasHidden.filter((id) => !r.hiddenChannelIds.has(id) && ds.channels.findOneBy("snowflake", id));
+    const bot = r.botUserSnowflake ?? "";
+    const threads = channelIds
+      .flatMap((id) => ds.channels.findBy("parent_snowflake", id))
+      .filter((c) => isThreadType(c.type) && !c.thread_metadata?.archived && canViewChannel(ds, bot, c));
+    if (threads.length === 0) return;
+    deliver("THREAD_LIST_SYNC", {
+      guild_id: event.guildId,
+      channel_ids: channelIds,
+      threads: threads.map((c) => toAPIChannel(c, ds)),
+      members: threads.flatMap((c) =>
+        ds.threadMembers
+          .findBy("thread_snowflake", c.snowflake)
+          .filter((m) => m.user_snowflake === bot)
+          .map((m) => ({ id: c.snowflake, user_id: bot, join_timestamp: m.joined_at, flags: 0 })),
+      ),
+    });
   }
 
   /** Bring a bot's hidden channels in line with its permissions; returns the ones it can now view. */
@@ -655,7 +688,7 @@ export class GatewayServer {
     // a bot added to a guild mid-session (GUILD_CREATE) is not yet "in" the guild, and a
     // leaving bot (GUILD_DELETE) must still receive the event before we drop the guild.
     if (event.targetUserId) {
-      if (r.botUserSnowflake !== event.targetUserId) return;
+      if (r.botUserSnowflake !== event.targetUserId || !intentsAllow(r.intents, event.requiredIntents)) return;
       if (event.t === "GUILD_CREATE" && event.guildId) r.guildIds.add(event.guildId);
       deliver(event.d);
       if (event.t === "GUILD_DELETE" && event.guildId) r.guildIds.delete(event.guildId);
@@ -685,15 +718,27 @@ export class GatewayServer {
   }
 
   private canViewEvent(r: FanOutRecipient, event: GatewayEvent): boolean {
-    const d = event.d as { id?: string; channel_id?: string; parent_id?: string; removed_member_ids?: string[] };
+    const d = event.d as {
+      id?: string;
+      type?: number;
+      channel_id?: string;
+      parent_id?: string;
+      removed_member_ids?: string[];
+    };
     const bot = r.botUserSnowflake ?? "";
     // Being removed from a private thread hides it, but the bot is still told about the removal.
     if (d.removed_member_ids?.includes(bot)) return true;
     const ds = getDiscordStore(this.store);
-    const channel =
-      ds.channels.findOneBy("snowflake", d.channel_id ?? d.id ?? "") ??
-      ds.channels.findOneBy("snowflake", d.parent_id ?? "");
-    return !channel || canViewChannel(ds, bot, channel);
+    const channel = ds.channels.findOneBy("snowflake", d.channel_id ?? d.id ?? "");
+    if (channel) return canViewChannel(ds, bot, channel);
+    // A deleted thread is already gone from the store, so judge it by its parent and its remaining members.
+    const parent = ds.channels.findOneBy("snowflake", d.parent_id ?? "");
+    if (!parent) return true;
+    if (!canViewChannel(ds, bot, parent)) return false;
+    return (
+      d.type !== ChannelType.PrivateThread ||
+      canViewPrivateThread(ds, bot, d.id ?? "", computePermissions(ds, bot, parent.snowflake))
+    );
   }
 
   /**

@@ -365,7 +365,7 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
       target_type?: number;
       target_user_id?: string;
       target_application_id?: string;
-      target_user_ids?: string[];
+      target_user_ids?: string | string[] | null;
     };
 
     // Validate ranges: max_age 0-604800 (7 days), max_uses 0-100 — out-of-range is a 50035.
@@ -386,6 +386,16 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
     if (body.target_type === 2 && !body.target_application_id) {
       errors.target_application_id = "This field is required when target_type is 2 (EMBEDDED_APPLICATION).";
     }
+    // A single id may be sent bare instead of in an array.
+    const targetUserIds = typeof body.target_user_ids === "string" ? [body.target_user_ids] : body.target_user_ids;
+    if (
+      targetUserIds != null &&
+      (!Array.isArray(targetUserIds) ||
+        targetUserIds.length > 1000 ||
+        !targetUserIds.every((id) => /^\d+$/.test(String(id))))
+    ) {
+      errors.target_user_ids = "Must be 1000 or fewer valid snowflakes.";
+    }
     if (Object.keys(errors).length > 0) return invalidFormBody(c, errors);
 
     const maxAge = body.max_age ?? 86400;
@@ -393,11 +403,12 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
     const targetType = body.target_type ?? null;
 
     // Unless `unique` is set, reuse an existing equivalent invite on this channel (Discord behavior).
-    if (!body.unique && !body.target_user_ids) {
+    if (!body.unique && !targetUserIds) {
       const existing = ds.invites
         .findBy("channel_snowflake", channel.snowflake)
         .find(
           (i) =>
+            !i.target_user_snowflakes &&
             i.max_age === maxAge &&
             i.max_uses === maxUses &&
             i.temporary === (body.temporary ?? false) &&
@@ -421,7 +432,7 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
       target_type: targetType,
       target_user_snowflake: body.target_user_id ?? null,
       target_application_snowflake: body.target_application_id ?? null,
-      ...(body.target_user_ids ? { target_user_snowflakes: body.target_user_ids } : {}),
+      ...(targetUserIds ? { target_user_snowflakes: [...new Set(targetUserIds.map(String))] } : {}),
       flags: 0,
     });
     // I4: INVITE_CREATE must include expires_at and target fields when present.
@@ -551,24 +562,26 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
     });
   });
 
-  const updateTargets = (g: { ds: DiscordStore; invite: DiscordInvite }, targets: Iterable<string>): void => {
-    g.ds.invites.update(g.invite.id, { target_user_snowflakes: [...new Set(targets)] });
+  /** Apply a change to the targets as they are now, which may differ from when the request arrived. */
+  const updateTargets = (
+    g: { ds: DiscordStore; invite: DiscordInvite },
+    change: (targets: string[]) => string[],
+  ): void => {
+    const current = g.ds.invites.get(g.invite.id)?.target_user_snowflakes ?? [];
+    g.ds.invites.update(g.invite.id, { target_user_snowflakes: [...new Set(change(current))] });
   };
 
   app.put("/api/v:version/invites/:code/target-users/:userId", (c) => {
     const g = requireInviteManager(c, PermissionFlags.ManageGuild);
     if (g instanceof Response) return g;
-    updateTargets(g, [...g.targets, c.req.param("userId")]);
+    updateTargets(g, (targets) => [...targets, c.req.param("userId")]);
     return c.body(null, 204);
   });
 
   app.delete("/api/v:version/invites/:code/target-users/:userId", (c) => {
     const g = requireInviteManager(c, PermissionFlags.ManageGuild);
     if (g instanceof Response) return g;
-    updateTargets(
-      g,
-      g.targets.filter((id) => id !== c.req.param("userId")),
-    );
+    updateTargets(g, (targets) => targets.filter((id) => id !== c.req.param("userId")));
     return c.body(null, 204);
   });
 
@@ -580,7 +593,9 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
       if (!Array.isArray(ids) || ids.length < 1 || ids.length > 1000) {
         return invalidFormBody(c, { user_ids: "Must be between 1 and 1000 in length." });
       }
-      updateTargets(g, action === "bulk-add" ? [...g.targets, ...ids] : g.targets.filter((id) => !ids.includes(id)));
+      updateTargets(g, (targets) =>
+        action === "bulk-add" ? [...targets, ...ids] : targets.filter((id) => !ids.includes(id)),
+      );
       return c.body(null, 204);
     });
   }

@@ -201,11 +201,7 @@ export function canViewChannel(ds: DiscordStore, userSnowflake: string, channel:
   const perms = computePermissions(ds, userSnowflake, channel.snowflake);
   if (hasPermission(perms, PermissionFlags.ViewChannel)) {
     return (
-      channel.type !== ChannelType.PrivateThread ||
-      hasPermission(perms, PermissionFlags.ManageThreads) ||
-      ds.threadMembers
-        .findBy("thread_snowflake", channel.snowflake)
-        .some((member) => member.user_snowflake === userSnowflake)
+      channel.type !== ChannelType.PrivateThread || canViewPrivateThread(ds, userSnowflake, channel.snowflake, perms)
     );
   }
   if (isVoiceType(channel.type)) {
@@ -219,6 +215,19 @@ export function canViewChannel(ds: DiscordStore, userSnowflake: string, channel:
       .some((child) => child.parent_snowflake === channel.snowflake && canViewChannel(ds, userSnowflake, child));
   }
   return false;
+}
+
+/** Whether a user who can view the parent channel, where they hold `perms`, can also see a private thread in it. */
+export function canViewPrivateThread(
+  ds: DiscordStore,
+  userSnowflake: string,
+  threadSnowflake: string,
+  perms: bigint,
+): boolean {
+  return (
+    hasPermission(perms, PermissionFlags.ManageThreads) ||
+    ds.threadMembers.findBy("thread_snowflake", threadSnowflake).some((m) => m.user_snowflake === userSnowflake)
+  );
 }
 
 export function hasPermission(perms: bigint, flag: bigint): boolean {

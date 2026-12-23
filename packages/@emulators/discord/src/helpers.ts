@@ -820,9 +820,10 @@ function assignComponentIds(components: unknown): unknown[] {
     for (const key of ["items", "groups"]) {
       if (node.type !== ComponentType.Collapsible && node.type !== ComponentType.OverflowMenu) break;
       if (!Array.isArray(node[key])) continue;
-      node[key] = (node[key] as Array<{ components?: unknown[] }>).map((group) => ({
+      // Webhook and interaction messages are stored unvalidated, so a group may have any shape.
+      node[key] = (node[key] as Array<{ components?: unknown } | null>).map((group) => ({
         ...group,
-        components: (group.components ?? []).map(walk),
+        components: Array.isArray(group?.components) ? group.components.map(walk) : [],
       }));
     }
     return node;

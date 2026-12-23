@@ -10,7 +10,7 @@ import {
   type RunningDiscordEmulator,
 } from "./helpers.js";
 import { GatewayOpcodes } from "../gateway/opcodes.js";
-import { ALL_INTENTS } from "../gateway/intents.js";
+import { ALL_INTENTS, Intents } from "../gateway/intents.js";
 import { CHANNEL_OBFUSCATED } from "../helpers.js";
 import { PermissionFlags } from "../permissions.js";
 import { getDiscordStore } from "../store.js";
@@ -37,13 +37,13 @@ describe("channel visibility", () => {
   }
 
   /** Identify, then return the seeded guild's GUILD_CREATE payload. */
-  async function identify(): Promise<Record<string, unknown>> {
+  async function identify(intents: number = ALL_INTENTS): Promise<Record<string, unknown>> {
     frames = [];
     ws = new WebSocket(emu.gatewayUrl);
     ws.on("error", () => void 0);
     ws.on("message", (data) => frames.push(JSON.parse(data.toString()) as Frame));
     await new Promise((resolve) => ws.once("open", resolve));
-    ws.send(JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: "test_bot_token", intents: ALL_INTENTS } }));
+    ws.send(JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: "test_bot_token", intents } }));
     return waitFor("GUILD_CREATE");
   }
 
@@ -117,6 +117,34 @@ describe("channel visibility", () => {
     expect(await waitFor("CHANNEL_DELETE")).toMatchObject({ id: channel.id, name: "___hidden___" });
   });
 
+  it.each(["overwrite", "role"])("sends the active threads of a channel revealed by a changed %s", async (how) => {
+    emu = await startDiscordTestEmulator({
+      users: [{ username: "ana" }],
+      tokens: [{ token: "ana_token", user: "ana" }],
+    });
+    const { guild, random, bot } = seededIds(emu.store);
+    const role = await json<{ id: string }>(await rest("POST", `/guilds/${guild}/roles`, { name: "Staff" }));
+    await rest("PUT", `/channels/${random}/permissions/${role.id}`, { type: 0, allow: VIEW });
+    await rest("PUT", `/channels/${random}/permissions/${guild}`, { type: 0, deny: VIEW });
+    const start = async (type: number) =>
+      json<{ id: string }>(
+        await fetch(api(`/channels/${random}/threads`, emu.baseUrl), {
+          method: "POST",
+          headers: botHeaders("ana_token"),
+          body: JSON.stringify({ name: "ideas", type }),
+        }),
+      );
+    const thread = await start(11);
+    await start(12); // private, and the bot is not in it
+    expect((await identify()).threads).toEqual([]);
+
+    if (how === "role") await rest("PUT", `/guilds/${guild}/members/${bot}/roles/${role.id}`);
+    else await rest("DELETE", `/channels/${random}/permissions/${guild}`);
+    const sync = await waitFor("THREAD_LIST_SYNC");
+    expect(sync).toMatchObject({ guild_id: guild, channel_ids: [random], members: [] });
+    expect((sync.threads as Channel[]).map((t) => t.id)).toEqual([thread.id]);
+  });
+
   it("tells a bot about a private thread only once it is added", async () => {
     emu = await startDiscordTestEmulator({
       users: [{ username: "ana" }],
@@ -137,6 +165,44 @@ describe("channel visibility", () => {
 
     await rest("PUT", `/channels/${thread.id}/thread-members/${bot}`);
     expect(await waitFor("THREAD_CREATE")).toMatchObject({ id: thread.id, member: { user_id: bot } });
+  });
+
+  it.each([
+    ["is not told when a private thread it is not in is deleted", false],
+    ["is told when a private thread it is in is deleted", true],
+  ])("a bot %s", async (_name, joined) => {
+    emu = await startDiscordTestEmulator({
+      users: [{ username: "ana" }],
+      tokens: [{ token: "ana_token", user: "ana" }],
+    });
+    const { guild, general, bot } = seededIds(emu.store);
+    const ds = getDiscordStore(emu.store);
+    ds.guilds.update(ds.guilds.findOneBy("snowflake", guild)!.id, { owner_snowflake: "1" });
+    for (const member of ds.members.findBy("guild_snowflake", guild))
+      ds.members.update(member.id, { role_snowflakes: [] });
+    await identify();
+    const headers = botHeaders("ana_token");
+    const thread = await json<{ id: string }>(
+      await fetch(api(`/channels/${general}/threads`, emu.baseUrl), {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ name: "quiet", type: 12 }),
+      }),
+    );
+    if (joined) await rest("PUT", `/channels/${thread.id}/thread-members/${bot}`);
+    expect((await fetch(api(`/channels/${thread.id}`, emu.baseUrl), { method: "DELETE", headers })).status).toBe(200);
+    expect((await dispatchedBefore(general)).some((e) => e.t === "THREAD_DELETE")).toBe(joined);
+  });
+
+  it("does not send THREAD_CREATE to an added bot without the GUILDS intent", async () => {
+    emu = await startDiscordTestEmulator();
+    const { general, bot } = seededIds(emu.store);
+    await identify(ALL_INTENTS & ~Intents.Guilds);
+    const thread = await json<{ id: string }>(
+      await rest("POST", `/channels/${general}/threads`, { name: "quiet", type: 12 }),
+    );
+    await rest("PUT", `/channels/${thread.id}/thread-members/${bot}`);
+    expect((await dispatchedBefore(general)).some((e) => e.t === "THREAD_CREATE")).toBe(false);
   });
 });
 

@@ -584,6 +584,45 @@ describe("components: Collapsible, Overflow Menu and Color Picker", () => {
     expect(await json(res)).toMatchObject({ code: 50035 });
   });
 
+  it.each([
+    ["a null item", [null]],
+    ["an item whose components is not an array", [{ label: "More", components: {} }]],
+  ])("rejects %s, and still lists the channel when a webhook sent it", async (_name, items) => {
+    expect((await post({ type: 24, items })).status).toBe(400);
+
+    const { app, store } = createDiscordTestApp();
+    const channel = api(`/channels/${ids(store).channel}`);
+    const send = (url: string, body: unknown) =>
+      app.request(url, { method: "POST", headers: botHeaders(), body: JSON.stringify(body) });
+    const hook = await json<{ id: string; token: string }>(await send(`${channel}/webhooks`, { name: "hook" }));
+    await send(api(`/webhooks/${hook.id}/${hook.token}`), { flags: 32768, components: [{ type: 24, items }] });
+    expect((await app.request(`${channel}/messages`, { headers: botHeaders() })).status).toBe(200);
+  });
+
+  it("accepts them in an edit that sets the IS_COMPONENTS_V2 flag", async () => {
+    const { app, store } = createDiscordTestApp();
+    const channel = ids(store).channel;
+    const { id } = await json<{ id: string }>(await sendMessage(app, channel, { content: "plain" }));
+    const res = await app.request(api(`/channels/${channel}/messages/${id}`), {
+      method: "PATCH",
+      headers: botHeaders(),
+      body: JSON.stringify({ content: "", flags: 32768, components: [fold([text])] }),
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("assigns ids to nested components sent with id 0", async () => {
+    const zero = { ...text, id: 0 };
+    const nested = await json<{ components: Array<{ items: Array<{ components: Array<{ id: number }> }> }> }>(
+      await post(fold([zero])),
+    );
+    expect(nested.components[0]!.items[0]!.components[0]!.id).toBeGreaterThan(0);
+    const section = await json<{ components: Array<{ accessory: { id: number } }> }>(
+      await post({ type: 9, components: [text], accessory: { ...button, id: 0 } }),
+    );
+    expect(section.components[0]!.accessory.id).toBeGreaterThan(0);
+  });
+
   it("rejects them without the IS_COMPONENTS_V2 flag", async () => {
     expect((await post(fold([text]), 0)).status).toBe(400);
     expect((await post(row(menu(item())), 0)).status).toBe(400);

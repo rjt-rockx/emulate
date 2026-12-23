@@ -236,6 +236,15 @@ function sanitizeComponentIds(components: unknown[]): unknown[] {
     if (Array.isArray(out.components)) {
       out.components = sanitizeComponentIds(out.components as unknown[]);
     }
+    if (out.accessory) out.accessory = sanitizeComponentIds([out.accessory])[0];
+    const groupKey =
+      out.type === ComponentType.Collapsible ? "items" : out.type === ComponentType.OverflowMenu ? "groups" : undefined;
+    if (groupKey && Array.isArray(out[groupKey])) {
+      out[groupKey] = (out[groupKey] as Array<{ components?: unknown[] }>).map((group) => ({
+        ...group,
+        components: sanitizeComponentIds(group.components ?? []),
+      }));
+    }
     return out;
   });
 }
@@ -432,13 +441,14 @@ function validateComponents(
       const groupKey =
         type === ComponentType.Collapsible ? "items" : type === ComponentType.OverflowMenu ? "groups" : undefined;
       if (groupKey) {
-        const groups = Array.isArray(comp[groupKey]) ? (comp[groupKey] as Record<string, unknown>[]) : [];
+        const groups = Array.isArray(comp[groupKey]) ? (comp[groupKey] as Array<Record<string, unknown> | null>) : [];
         const max = groupKey === "items" ? 10 : 8;
         if (groups.length < 1 || groups.length > max) {
           return invalidFormBody(c, { [`${path}.${groupKey}`]: `Must be between 1 and ${max} in length.` });
         }
         let itemCount = 0;
-        for (const [j, group] of groups.entries()) {
+        for (const [j, rawGroup] of groups.entries()) {
+          const group = rawGroup ?? {};
           const groupPath = `${path}.${groupKey}.${j}`;
           if (groupKey === "items" && (typeof group.label !== "string" || !group.label || group.label.length > 100)) {
             return invalidFormBody(c, { [`${groupPath}.label`]: "Must be between 1 and 100 in length." });
@@ -779,7 +789,9 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
 
     // Validate components on edit.
     if (Array.isArray(body.components) && body.components.length > 0) {
-      const editIsV2 = (message.flags & MessageFlags.IsComponentsV2) !== 0;
+      // The edit itself may turn the message into a components-v2 one.
+      const editFlags = message.flags | (typeof body.flags === "number" ? body.flags : 0);
+      const editIsV2 = (editFlags & MessageFlags.IsComponentsV2) !== 0;
       const compError = validateComponents(c, body.components as unknown[], editIsV2);
       if (compError) return compError;
     }

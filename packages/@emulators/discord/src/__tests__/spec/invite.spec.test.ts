@@ -450,6 +450,30 @@ describe("invite.mdx: target users", () => {
     expect(await json(await send("POST", "/bulk-add", { user_ids: [] }))).toMatchObject({ code: 50035 });
   });
 
+  it("keeps every user when bulk adds overlap", async () => {
+    const { send, targets } = await setup();
+    await Promise.all([
+      send("POST", "/bulk-add", { user_ids: [ben] }),
+      send("POST", "/bulk-add", { user_ids: [cleo] }),
+    ]);
+    expect((await targets()).sort()).toEqual([ana, ben, cleo, "user_id"]);
+  });
+
+  it("accepts a bare id and never reuses a targeted invite for an open one", async () => {
+    const { app, store } = createDiscordTestApp();
+    const channel = ids(store).textChannel;
+    const targeted = await createInvite(app, channel, { target_user_ids: ana });
+    const csv = await app.request(api(`/invites/${targeted.code}/target-users`), { headers: botHeaders() });
+    expect(await csv.text()).toBe(`user_id\n${ana}\n`);
+    expect((await createInvite(app, channel, {})).code).not.toBe(targeted.code);
+    const bad = await app.request(api(`/channels/${channel}/invites`), {
+      method: "POST",
+      headers: botHeaders(),
+      body: JSON.stringify({ target_user_ids: ["nope"] }),
+    });
+    expect(bad.status).toBe(400);
+  });
+
   it("replaces them from an uploaded CSV and reports the finished job", async () => {
     const { send, upload, targets } = await setup();
     const bad = await upload("user_id\nnope\n");
