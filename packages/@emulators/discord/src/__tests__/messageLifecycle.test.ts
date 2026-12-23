@@ -106,6 +106,17 @@ describe("message lifecycle through interactions, webhooks and uploads", () => {
     expect((await send("PATCH", original, { content: "text" })).status).toBe(400);
   });
 
+  it("refuses content in a new Components V2 reply or followup", async () => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    const callback = `/interactions/${t.id}/${t.token}/callback`;
+    const v2 = { flags: 1 << 15, components: [{ type: 10, content: "hi" }] };
+    expect((await send("POST", callback, { type: 4, data: { ...v2, content: "text" } })).status).toBe(400);
+    expect((await send("POST", callback, { type: 4, data: v2 })).status).toBe(204);
+    const followup = `/webhooks/${ids.app}/${t.token}`;
+    expect((await send("POST", followup, { ...v2, content: "text" })).status).toBe(400);
+    expect((await send("POST", followup, v2)).status).toBe(200);
+  });
+
   it("refuses content in a Components V2 followup to a deferred reply", async () => {
     const t = await trigger({ type: 2, commandName: "ping" });
     await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 5 });

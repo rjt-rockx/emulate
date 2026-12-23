@@ -169,6 +169,20 @@ describe("interaction component flows", () => {
     expect(data.resolved.users[dev].id).toBe(dev);
   });
 
+  it("resolves entities in subcommand options", async () => {
+    const { app, store } = createDiscordTestApp();
+    const { ds, channel } = ctx(store);
+    const dev = ds.users.findOneBy("username", "developer")!.snowflake;
+    const subcommand = { name: "add", type: 1, options: [{ name: "user", type: 6, value: dev }] };
+    const t = await trigger(app, {
+      type: 2,
+      commandName: "roles",
+      channelSnowflake: channel,
+      commandOptions: [{ name: "members", type: 2, options: [subcommand] }],
+    });
+    expect(t.interaction.data).toMatchObject({ resolved: { users: { [dev]: { id: dev } } } });
+  });
+
   it("resolves USER option entities into resolved", async () => {
     const { app, store } = createDiscordTestApp();
     const ds = getDiscordStore(store);

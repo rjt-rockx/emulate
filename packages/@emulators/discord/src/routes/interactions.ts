@@ -31,7 +31,7 @@ import {
 export function interactionsRoutes(ctx: DiscordRouteContext): void {
   const { app, store, bus, baseUrl } = ctx;
 
-  /** Refuse a reply or message update with an invalid poll, or an update that mixes Components V2 with content. */
+  /** Refuse a reply or message update with an invalid poll, or one that mixes Components V2 with content. */
   const validateMessageResponse = (
     c: Context<AppEnv>,
     interaction: DiscordInteraction,
@@ -41,7 +41,8 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
     if (response.type !== 4 && response.type !== 7) return null;
     const data = response.data ?? {};
     const pollError = data.poll ? validatePollRequest(c, data.poll) : null;
-    if (pollError || response.type === 4) return pollError;
+    if (pollError) return pollError;
+    if (response.type === 4) return validateComponentsV2(c, data);
     const target = getDiscordStore(store).messages.findOneBy("snowflake", interaction.message_snowflake ?? "");
     return target ? validateComponentsV2(c, { ...target, ...messageEdit(target, data, uploaded) }) : null;
   };

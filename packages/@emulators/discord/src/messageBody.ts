@@ -148,9 +148,9 @@ export function messageEdit(
 /** Refuse a Components V2 message that also has content, embeds, a poll or stickers (50035). */
 export function validateComponentsV2(
   c: Parameters<typeof invalidFormBody>[0],
-  message: Pick<DiscordMessage, "flags" | "content" | "embeds" | "poll" | "sticker_snowflakes">,
+  message: { flags?: unknown; content?: unknown; embeds?: unknown; poll?: unknown; sticker_snowflakes?: string[] },
 ): Response | null {
-  if ((message.flags & MessageFlags.IsComponentsV2) === 0) return null;
+  if ((Number(message.flags) & MessageFlags.IsComponentsV2) === 0) return null;
   const offending: Record<string, string> = {};
   if (message.content) offending.content = "Cannot be used with IS_COMPONENTS_V2.";
   if (Array.isArray(message.embeds) && message.embeds.length > 0)

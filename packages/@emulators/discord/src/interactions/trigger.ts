@@ -71,7 +71,10 @@ function buildResolved(
     }
   }
 
-  for (const opt of (options ?? []) as Array<{ type?: number; value?: unknown }>) {
+  type Option = { type?: number; value?: unknown; options?: Option[] };
+  // Subcommands and subcommand groups hold their arguments in nested options.
+  const flatten = (opts: Option[]): Option[] => opts.flatMap((opt) => [opt, ...flatten(opt?.options ?? [])]);
+  for (const opt of flatten((options ?? []) as Option[])) {
     if (!opt || typeof opt.value !== "string") continue;
     if (opt.type === 6) addUser(opt.value);
     else if (opt.type === 7) {

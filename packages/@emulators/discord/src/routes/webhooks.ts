@@ -259,6 +259,8 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
       }
 
       // Normal followup: create a new message in the channel.
+      const v2Error = validateComponentsV2(c, body);
+      if (v2Error) return v2Error;
       const message = createMessage(ds, {
         channelSnowflake: interaction.channel_snowflake,
         guildSnowflake: interaction.guild_snowflake,
