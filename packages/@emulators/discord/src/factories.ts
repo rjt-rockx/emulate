@@ -1,5 +1,5 @@
 import type { DiscordStore } from "./store.js";
-import { snowflake } from "./helpers.js";
+import { isEphemeral, snowflake } from "./helpers.js";
 import { generateEd25519KeyPair } from "./interactions/ed25519.js";
 import { ChannelType, isVoiceType, isForumType, isThreadType } from "./constants.js";
 import type {
@@ -382,7 +382,8 @@ export function createMessage(ds: DiscordStore, input: CreateMessageInput): Disc
     interaction_snowflake: input.interactionSnowflake ?? null,
   });
   const channel = ds.channels.findOneBy("snowflake", input.channelSnowflake);
-  if (channel) ds.channels.update(channel.id, { last_message_snowflake: message.snowflake });
+  if (channel && !isEphemeral(message.flags))
+    ds.channels.update(channel.id, { last_message_snowflake: message.snowflake });
   return message;
 }
 

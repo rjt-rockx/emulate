@@ -242,6 +242,8 @@ describe("message lifecycle through interactions, webhooks and uploads", () => {
       const body = method === "PATCH" ? { content: "y" } : undefined;
       expect((await send(method, `/channels/${ids.general}/messages/${reply.id}`, body)).status).toBe(404);
     }
+    const channel = await json<{ last_message_id: string }>(await send("GET", `/channels/${ids.general}`));
+    expect(channel.last_message_id).not.toBe(reply.id);
   });
 
   it("pages forward from the cursor with after", async () => {
