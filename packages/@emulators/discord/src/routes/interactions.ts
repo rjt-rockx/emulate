@@ -2,22 +2,21 @@ import type { Context, AppEnv } from "@emulators/core";
 import type { DiscordRouteContext } from "../context.js";
 import { getDiscordStore } from "../store.js";
 import {
-  attachmentsAfterEdit,
   requireBot,
   notFound,
   unknownMessage,
   unknownWebhook,
   discordError,
   invalidFormBody,
-  flagsAfterEdit,
+  interactionExpired,
+  invalidWebhookToken,
   isEphemeral,
-  MessageFlags,
   parseMessageBody,
   toAPIMessage,
   redactMessageContent,
 } from "../helpers.js";
-import type { DiscordMessage } from "../entities.js";
-import { mentionColumns, normalizePoll, validateComponentsV2Edit, validatePollRequest } from "../messageBody.js";
+import type { DiscordInteraction, DiscordMessage } from "../entities.js";
+import { messageEdit, validateComponentsV2Edit, validatePollRequest } from "../messageBody.js";
 import { ComponentType } from "../constants.js";
 import { Intents } from "../gateway/intents.js";
 import { buildInteraction, type TriggerInput } from "../interactions/trigger.js";
@@ -32,16 +31,27 @@ import {
 export function interactionsRoutes(ctx: DiscordRouteContext): void {
   const { app, store, bus, baseUrl } = ctx;
 
+  /** Refuse a reply or message update with an invalid poll, or an update that mixes Components V2 with content. */
+  const validateMessageResponse = (
+    c: Context<AppEnv>,
+    interaction: DiscordInteraction,
+    response: InteractionResponse,
+    uploaded: Array<Record<string, unknown>> = [],
+  ): Response | null => {
+    if (response.type !== 4 && response.type !== 7) return null;
+    const data = response.data ?? {};
+    const pollError = data.poll ? validatePollRequest(c, data.poll) : null;
+    if (pollError || response.type === 4) return pollError;
+    const target = getDiscordStore(store).messages.findOneBy("snowflake", interaction.message_snowflake ?? "");
+    return target ? validateComponentsV2Edit(c, target, messageEdit(target, data, uploaded)) : null;
+  };
+
   // Respond to an interaction (used by Gateway bots after INTERACTION_CREATE).
   app.post("/api/v:version/interactions/:interactionId/:token/callback", async (c) => {
     const ds = getDiscordStore(store);
     const interaction = ds.interactions.findOneBy("snowflake", c.req.param("interactionId"));
     // Unknown id/token, or a token whose 15-minute window has elapsed -> 10062.
-    if (
-      !interaction ||
-      interaction.token !== c.req.param("token") ||
-      new Date(interaction.expires_at).getTime() < Date.now()
-    ) {
+    if (!interaction || interaction.token !== c.req.param("token") || interactionExpired(interaction)) {
       return discordError(c, 404, "Unknown interaction", 10062);
     }
     // The initial response may be sent exactly once; a second ack -> 40060.
@@ -71,10 +81,8 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
       }
     }
 
-    if (callbackType === 4 && response.data?.poll) {
-      const pollError = validatePollRequest(c, response.data.poll);
-      if (pollError) return pollError;
-    }
+    const contentError = validateMessageResponse(c, interaction, response, parsed.attachments);
+    if (contentError) return contentError;
 
     // Validate autocomplete result (type 8): choices max 25.
     if (callbackType === 8) {
@@ -160,19 +168,18 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
     const ds = getDiscordStore(store);
     const token = c.req.param("token") ?? "";
     const messageId = c.req.param("messageId") ?? "";
+    const interaction = ds.interactions.findOneBy("token", token);
+    if (interaction && interactionExpired(interaction)) return invalidWebhookToken(c);
     if (messageId === "@original") {
       return ds.messages.findOneBy("snowflake", getOriginalResponse(store, token) ?? "") ?? notFound(c);
     }
     const webhook = ds.webhooks.findOneBy("snowflake", c.req.param("appId") ?? "");
-    const interaction = ds.interactions.findOneBy("token", token);
     const isWebhook = webhook?.token === token;
     if (!isWebhook && !interaction) return unknownWebhook(c);
     const message = ds.messages.findOneBy("snowflake", messageId);
     const sentWithToken = isWebhook
       ? message?.webhook_snowflake === webhook.snowflake
-      : message?.channel_snowflake === interaction?.channel_snowflake &&
-        message?.author_snowflake ===
-          ds.applications.findOneBy("snowflake", interaction?.application_snowflake ?? "")?.bot_user_snowflake;
+      : message?.interaction_snowflake === interaction?.snowflake || messageId === getOriginalResponse(store, token);
     return message && sentWithToken ? message : unknownMessage(c);
   };
 
@@ -190,24 +197,9 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
     const message = resolveMessage(c);
     if (message instanceof Response) return message;
     const { body, attachments: uploaded } = await parseMessageBody(c, baseUrl, message.channel_snowflake);
-    // Editing a deferred response is what ends its "thinking" state.
-    const patch: Record<string, unknown> = {
-      edited_timestamp: new Date().toISOString(),
-      flags: flagsAfterEdit(message.flags, body.flags) & ~MessageFlags.Loading,
-    };
-    // A null content clears it, which turning a reply into a Components V2 message requires.
-    if (typeof body.content === "string" || body.content === null)
-      Object.assign(patch, { content: body.content ?? "" }, mentionColumns(body));
-    if (body.embeds !== undefined) patch.embeds = body.embeds;
-    if (body.components !== undefined) patch.components = body.components;
-    const attachments = attachmentsAfterEdit(message.attachments, body, uploaded);
-    if (attachments) patch.attachments = attachments;
-    // A poll can be added only while filling in a deferred response.
-    if (body.poll && message.flags & MessageFlags.Loading) {
-      const pollError = validatePollRequest(c, body.poll);
-      if (pollError) return pollError;
-      patch.poll = normalizePoll(body.poll);
-    }
+    const pollError = body.poll ? validatePollRequest(c, body.poll) : null;
+    if (pollError) return pollError;
+    const patch = messageEdit(message, body, uploaded);
     const v2Error = validateComponentsV2Edit(c, message, patch);
     if (v2Error) return v2Error;
     ds.messages.update(message.id, patch);
@@ -256,7 +248,11 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
     const built = buildInteraction(ds, input);
     if (!built) return notFound(c);
     const result = await routeInteraction(bus, built.application, built.payload);
-    if (result.httpResponse) applyInteractionResponse(ds, bus, store, built.record, result.httpResponse);
+    if (result.httpResponse) {
+      const contentError = validateMessageResponse(c, built.record, result.httpResponse);
+      if (contentError) return contentError;
+      applyInteractionResponse(ds, bus, store, built.record, result.httpResponse);
+    }
     return c.json({
       id: built.record.snowflake,
       token: built.record.token,

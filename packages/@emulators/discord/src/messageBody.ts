@@ -1,5 +1,5 @@
 import type { DiscordMessage, DiscordPoll } from "./entities.js";
-import { invalidFormBody, MessageFlags } from "./helpers.js";
+import { attachmentsAfterEdit, flagsAfterEdit, invalidFormBody, MessageFlags } from "./helpers.js";
 
 /** The parts of a message body that every way of sending one (REST, webhook, interaction) handles alike. */
 
@@ -97,7 +97,10 @@ export function validatePollRequest(
     return invalidFormBody(c, { "poll.question.text": "Must be 300 or fewer in length." });
   }
   for (let i = 0; i < answers.length; i++) {
-    const a = answers[i] as { poll_media?: { text?: string } };
+    const a = answers[i] as { poll_media?: { text?: string } } | null;
+    if (!a || typeof a !== "object") {
+      return invalidFormBody(c, { [`poll.answers.${i}`]: "Only dictionaries may be used in a DictType." });
+    }
     const text = a.poll_media?.text ?? "";
     if (text.length > 55) {
       return invalidFormBody(c, { [`poll.answers.${i}.poll_media.text`]: "Must be 55 or fewer in length." });
@@ -118,6 +121,28 @@ export function normalizePoll(raw: unknown): DiscordPoll | null {
   // Discord assigns each answer a 1-indexed answer_id; the create request omits it.
   const answers = (poll.answers ?? []).map((a, i) => ({ ...a, answer_id: a.answer_id ?? i + 1 }));
   return { ...poll, answers, expiry: new Date(Date.now() + durationHours * 3600_000).toISOString() };
+}
+
+/** The columns an interaction or webhook edit changes. Null clears a field; editing a deferred reply ends its "thinking" state. */
+export function messageEdit(
+  message: DiscordMessage,
+  body: Record<string, unknown>,
+  uploaded: Array<Record<string, unknown>>,
+): Partial<DiscordMessage> {
+  const patch: Partial<DiscordMessage> = {
+    edited_timestamp: new Date().toISOString(),
+    flags: flagsAfterEdit(message.flags, body.flags) & ~MessageFlags.Loading,
+  };
+  if (typeof body.content === "string" || body.content === null)
+    Object.assign(patch, { content: body.content ?? "" }, mentionColumns(body));
+  if (body.embeds !== undefined) patch.embeds = (body.embeds as unknown[]) ?? [];
+  if (body.components !== undefined) patch.components = (body.components as unknown[]) ?? [];
+  const attachments = attachmentsAfterEdit(message.attachments, body, uploaded);
+  if (attachments) patch.attachments = attachments;
+  // A poll can be added only while filling in a deferred response.
+  if (body.poll === null) patch.poll = null;
+  else if (body.poll && message.flags & MessageFlags.Loading) patch.poll = normalizePoll(body.poll);
+  return patch;
 }
 
 /** Refuse an edit that leaves a Components V2 message with content, embeds or a poll (50035). */

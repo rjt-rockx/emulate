@@ -328,6 +328,7 @@ export interface CreateMessageInput {
   channelSnowflake: string;
   guildSnowflake?: string | null;
   authorSnowflake: string;
+  interactionSnowflake?: string;
   content?: string;
   tts?: boolean;
   type?: number;
@@ -378,6 +379,7 @@ export function createMessage(ds: DiscordStore, input: CreateMessageInput): Disc
     message_snapshots: input.messageSnapshots,
     poll: input.poll ?? null,
     poll_finalized: false,
+    interaction_snowflake: input.interactionSnowflake ?? null,
   });
   const channel = ds.channels.findOneBy("snowflake", input.channelSnowflake);
   if (channel) ds.channels.update(channel.id, { last_message_snowflake: message.snowflake });

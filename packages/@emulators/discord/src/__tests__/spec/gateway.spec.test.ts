@@ -21,9 +21,11 @@ import {
   botHeaders,
   type RunningDiscordEmulator,
   json,
+  seededIds,
 } from "../helpers.js";
 import { GatewayOpcodes, GatewayCloseCodes } from "../../gateway/opcodes.js";
 import { Intents, PRIVILEGED_INTENTS, hasIntent, intentsAllow } from "../../gateway/intents.js";
+import { createChannel } from "../../factories.js";
 import { getDiscordStore } from "../../store.js";
 
 const BOT_TOKEN = "test_bot_token";
@@ -364,6 +366,59 @@ describe("gateway spec: sharding validation (gateway.mdx Sharding)", () => {
     await conn.next(); // Hello
     const ready = await identify(conn, Intents.Guilds, { shard: [2, 3] });
     expect((ready.d as { shard: [number, number] }).shard).toEqual([2, 3]);
+  });
+
+  it("sends each guild to one shard, and direct messages to shard 0", async () => {
+    emu = await startDiscordTestEmulator();
+    const { guild, general, bot } = seededIds(emu.store);
+    const ds = getDiscordStore(emu.store);
+    const dm = createChannel(ds, { name: "dm", type: 1, guildSnowflake: null });
+    ds.channels.update(dm.id, { recipient_snowflakes: [bot] });
+    const shards = await Promise.all(
+      [0, 1].map(async (id) => {
+        const conn = await connect(`${emu.gatewayUrl}?v=10&encoding=json`);
+        sockets.push(conn.ws);
+        const events: string[] = [];
+        conn.ws.on("message", (raw) => {
+          const { t, d } = JSON.parse(String(raw));
+          if (t === "GUILD_CREATE") events.push(d.id);
+          if (t === "MESSAGE_CREATE") events.push(d.content);
+        });
+        await identify(conn, Intents.Guilds | Intents.GuildMessages | Intents.DirectMessages, { shard: [id, 2] });
+        return events;
+      }),
+    );
+    for (const [channel, content] of [
+      [general, "in the guild"],
+      [dm.snowflake, "in the dm"],
+    ])
+      await fetch(api(`/channels/${channel}/messages`, emu.baseUrl), {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ content }),
+      });
+
+    const owner = Number((BigInt(guild) >> 22n) % 2n);
+    await expect.poll(() => shards[0]).toContain("in the dm");
+    await expect.poll(() => shards[owner]).toContain("in the guild");
+    expect(shards[owner]).toContain(guild);
+    const other = owner === 0 ? [] : ["in the dm"];
+    expect(shards[1 - owner]).toEqual(other);
+  });
+
+  it("survives a voice state update with a malformed guild id on a sharded connection", async () => {
+    emu = await startDiscordTestEmulator();
+    const conn = await connect(`${emu.gatewayUrl}?v=10&encoding=json`);
+    sockets.push(conn.ws);
+    await identify(conn, Intents.Guilds, { shard: [0, 1] });
+    const ack = new Promise<void>((resolve) =>
+      conn.ws.on("message", (raw) => {
+        if (JSON.parse(String(raw)).op === GatewayOpcodes.HeartbeatAck) resolve();
+      }),
+    );
+    conn.ws.send(JSON.stringify({ op: GatewayOpcodes.VoiceStateUpdate, d: { guild_id: "abc", channel_id: null } }));
+    conn.ws.send(JSON.stringify({ op: GatewayOpcodes.Heartbeat, d: null }));
+    await ack;
   });
 
   it("closes with 4010 InvalidShard when shard_id >= num_shards", async () => {

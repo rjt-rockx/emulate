@@ -107,6 +107,12 @@ export const unknownBan = (c: Context<AppEnv>): Response => discordError(c, 404,
 export const unknownInvite = (c: Context<AppEnv>): Response => discordError(c, 404, "Unknown Invite", 10006);
 export const unknownEmoji = (c: Context<AppEnv>): Response => discordError(c, 404, "Unknown Emoji", 10014);
 export const unknownWebhook = (c: Context<AppEnv>): Response => discordError(c, 404, "Unknown Webhook", 10015);
+export const invalidWebhookToken = (c: Context<AppEnv>): Response =>
+  discordError(c, 401, "Invalid Webhook Token", 50027);
+
+/** Interaction tokens are valid for 15 minutes. */
+export const interactionExpired = (interaction: { expires_at: string }): boolean =>
+  new Date(interaction.expires_at).getTime() < Date.now();
 export const unknownIntegration = (c: Context<AppEnv>): Response => discordError(c, 404, "Unknown Integration", 10063);
 export const unknownStageInstance = (c: Context<AppEnv>): Response =>
   discordError(c, 404, "Unknown Stage Instance", 10067);
@@ -256,8 +262,16 @@ export function attachmentsAfterEdit(
   uploaded: Array<Record<string, unknown>>,
 ): unknown[] | undefined {
   if (!Array.isArray(body.attachments)) return uploaded.length > 0 ? [...current, ...uploaded] : undefined;
-  const kept = new Set((body.attachments as Array<{ id?: unknown } | null>).map((a) => String(a?.id)));
-  return [...current.filter((a) => kept.has(String((a as { id?: unknown }).id))), ...uploaded];
+  const requested = new Map(
+    (body.attachments as Array<{ id?: unknown; description?: string | null } | null>).map((a) => [String(a?.id), a]),
+  );
+  const kept = (current as Array<{ id?: unknown; description?: string }>)
+    .filter((a) => requested.has(String(a.id)))
+    .map((a) => {
+      const description = requested.get(String(a.id))?.description;
+      return description === undefined ? a : { ...a, description: description ?? undefined };
+    });
+  return [...kept, ...uploaded];
 }
 
 // ---------------------------------------------------------------------------

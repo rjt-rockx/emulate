@@ -8,6 +8,9 @@ export interface BufferedEvent {
   d: unknown;
 }
 
+/** `[shard_id, num_shards]`, as sent in IDENTIFY. */
+export type Shard = [number, number];
+
 /** Per-connection Gateway state held in memory by the GatewayServer. */
 export interface GatewaySession {
   ws: WebSocket;
@@ -21,7 +24,8 @@ export interface GatewaySession {
   intents: number;
   botUserSnowflake: string | null;
   applicationSnowflake: string | null;
-  /** Guild ids the bot is a member of (drives guild-scoped event filtering). */
+  shard: Shard | null;
+  /** Guild ids on this shard that the bot is a member of (drives guild-scoped event filtering). */
   guildIds: Set<string>;
   /** Guild channels the bot cannot view, which it was sent in obfuscated form. */
   hiddenChannelIds: Set<string>;
@@ -60,6 +64,7 @@ export interface ResumableState {
   intents: number;
   botUserSnowflake: string | null;
   applicationSnowflake: string | null;
+  shard: Shard | null;
   guildIds: Set<string>;
   hiddenChannelIds: Set<string>;
   seq: number;

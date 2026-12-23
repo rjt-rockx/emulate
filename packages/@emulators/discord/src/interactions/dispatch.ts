@@ -2,9 +2,9 @@ import type { DiscordStore } from "../store.js";
 import type { DiscordApplication, DiscordInteraction } from "../entities.js";
 import type { DiscordEventBus } from "../gateway/dispatcher.js";
 import { Intents } from "../gateway/intents.js";
-import { attachmentsAfterEdit, toAPIMessage, redactMessageContent, isEphemeral, MessageFlags } from "../helpers.js";
+import { toAPIMessage, redactMessageContent, isEphemeral, MessageFlags } from "../helpers.js";
 import { createMessage } from "../factories.js";
-import { mentionColumns, mentionInput, normalizePoll } from "../messageBody.js";
+import { mentionInput, messageEdit, normalizePoll } from "../messageBody.js";
 import { signInteraction } from "./ed25519.js";
 
 /** Interaction response (callback) types. */
@@ -115,6 +115,7 @@ export function applyInteractionResponse(
       channelSnowflake: interaction.channel_snowflake,
       guildSnowflake: interaction.guild_snowflake,
       authorSnowflake: botSnowflake,
+      interactionSnowflake: interaction.snowflake,
       content: typeof data.content === "string" ? data.content : "",
       embeds: (data.embeds as unknown[]) ?? [],
       components: (data.components as unknown[]) ?? [],
@@ -152,6 +153,7 @@ export function applyInteractionResponse(
       channelSnowflake: interaction.channel_snowflake,
       guildSnowflake: interaction.guild_snowflake,
       authorSnowflake: botSnowflake,
+      interactionSnowflake: interaction.snowflake,
       content: "",
       embeds: [],
       components: [],
@@ -180,13 +182,7 @@ export function applyInteractionResponse(
       // The component's message is this interaction's @original.
       setOriginalResponse(store, interaction.token, target.snowflake);
       const data = response.data ?? {};
-      const patch: Record<string, unknown> = { edited_timestamp: new Date().toISOString() };
-      if (typeof data.content === "string") Object.assign(patch, { content: data.content }, mentionColumns(data));
-      if (data.components !== undefined) patch.components = data.components;
-      if (data.embeds !== undefined) patch.embeds = data.embeds;
-      const attachments = attachmentsAfterEdit(target.attachments, data, uploaded);
-      if (attachments) patch.attachments = attachments;
-      ds.messages.update(target.id, patch);
+      ds.messages.update(target.id, messageEdit(target, data, uploaded));
       const updated = ds.messages.findOneBy("snowflake", target.snowflake)!;
       if (!isEphemeral(updated.flags)) {
         const payload = toAPIMessage(updated, ds);

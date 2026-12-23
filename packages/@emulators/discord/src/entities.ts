@@ -229,6 +229,8 @@ export interface DiscordMessage extends Entity {
   message_snapshots?: unknown[];
   poll?: DiscordPoll | null;
   poll_finalized?: boolean;
+  /** The interaction whose token sent this message. */
+  interaction_snowflake?: string | null;
 }
 
 export interface DiscordPoll {

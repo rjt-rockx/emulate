@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppEnv, Hono, Store } from "@emulators/core";
 import { createDiscordTestApp, api, botHeaders, json, seededIds, type SeededIds } from "./helpers.js";
 import { createChannel, createEmoji, createMessage } from "../factories.js";
@@ -111,6 +111,96 @@ describe("message lifecycle through interactions, webhooks and uploads", () => {
     await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 5 });
     const res = await send("POST", `/webhooks/${ids.app}/${t.token}`, { flags: 1 << 15, content: "text" });
     expect(res.status).toBe(400);
+  });
+
+  it("turns a poll reply into a Components V2 message once its poll is null", async () => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    const poll = { question: { text: "Lunch?" }, answers: [{ poll_media: { text: "Yes" } }] };
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 4, data: { poll } });
+    const original = `/webhooks/${ids.app}/${t.token}/messages/@original`;
+    const layout = { flags: 1 << 15, components: [{ type: 10, content: "hi" }] };
+    expect((await send("PATCH", original, layout)).status).toBe(400);
+    const res = await send("PATCH", original, { ...layout, poll: null });
+    expect(res.status).toBe(200);
+    expect(await json(res)).not.toHaveProperty("poll");
+  });
+
+  it("refuses a null poll answer when editing a reply", async () => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 4, data: { content: "hi" } });
+    const original = `/webhooks/${ids.app}/${t.token}/messages/@original`;
+    expect((await send("PATCH", original, { poll: { answers: [null] } })).status).toBe(400);
+  });
+
+  it("applies flags when a button press updates its message", async () => {
+    const message = botMessage();
+    const t = await trigger({ type: 3, customId: "b", messageSnowflake: message.snowflake });
+    const callback = `/interactions/${t.id}/${t.token}/callback`;
+    const data = { flags: 1 << 15, components: [{ type: 10, content: "hi" }] };
+    expect((await send("POST", callback, { type: 7, data })).status).toBe(400);
+    expect((await send("POST", callback, { type: 7, data: { ...data, content: null } })).status).toBeLessThan(300);
+    expect(ds.messages.findOneBy("snowflake", message.snowflake)).toMatchObject({ flags: 1 << 15, content: "" });
+  });
+
+  it("refuses an invalid message update from a button press, however the app answers", async () => {
+    const message = botMessage();
+    ds.messages.update(message.id, { flags: 128 });
+    const press = { type: 3, customId: "b", messageSnowflake: message.snowflake };
+    const poll = { question: { text: "Lunch?" }, answers: "invalid" };
+    const layout = { flags: 1 << 15, components: [{ type: 10, content: "hi" }] };
+    const t = await trigger(press);
+    const callback = `/interactions/${t.id}/${t.token}/callback`;
+    expect((await send("POST", callback, { type: 7, data: { poll } })).status).toBe(400);
+
+    const application = ds.applications.findOneBy("snowflake", ids.app)!;
+    ds.applications.update(application.id, { interactions_endpoint_url: "http://app.test/interactions" });
+    const answer = vi.spyOn(globalThis, "fetch");
+    try {
+      for (const data of [{ poll }, layout]) {
+        answer.mockResolvedValueOnce(Response.json({ type: 7, data }));
+        const res = await app.request("/__emulate/interactions", {
+          method: "POST",
+          headers: botHeaders(),
+          body: JSON.stringify({ channelSnowflake: ids.general, ...press }),
+        });
+        expect(res.status).toBe(400);
+      }
+    } finally {
+      answer.mockRestore();
+    }
+    expect(ds.messages.findOneBy("snowflake", message.snowflake)).toMatchObject({ content: "old", flags: 128 });
+  });
+
+  it("only reaches messages sent with the interaction's own token, until the token expires", async () => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 4, data: { content: "reply" } });
+    const base = `/webhooks/${ids.app}/${t.token}`;
+    const followup = await json<Message>(await send("POST", base, { content: "more" }));
+    expect((await send("GET", `${base}/messages/${followup.id}`)).status).toBe(200);
+    expect((await send("PATCH", `${base}/messages/${botMessage().snowflake}`, { content: "x" })).status).toBe(404);
+
+    const interaction = ds.interactions.findOneBy("token", t.token)!;
+    ds.interactions.update(interaction.id, { expires_at: new Date(Date.now() - 1000).toISOString() });
+    for (const res of [
+      await send("PATCH", `${base}/messages/@original`, { content: "late" }),
+      await send("POST", base, { content: "late" }),
+    ]) {
+      expect(res.status).toBe(401);
+      expect(await json(res)).toMatchObject({ code: 50027 });
+    }
+  });
+
+  it("updates or clears the description of a kept attachment", async () => {
+    const channel = `/channels/${ids.general}/messages`;
+    const sent = await json<Message>(
+      await send("POST", channel, upload({ content: "f", attachments: [{ id: 0, description: "old" }] })),
+    );
+    const [{ id }] = sent.attachments;
+    const edit = async (description: string | null) =>
+      (await json<Message>(await send("PATCH", `${channel}/${sent.id}`, { attachments: [{ id, description }] })))
+        .attachments[0];
+    expect(await edit("new")).toMatchObject({ id, filename: "a.txt", description: "new" });
+    expect(await edit(null)).not.toHaveProperty("description");
   });
 
   it("refuses an invalid poll on a reply and on a deferred reply", async () => {

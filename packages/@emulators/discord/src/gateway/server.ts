@@ -24,7 +24,7 @@ import { type DiscordEventBus, type GatewayEvent } from "./dispatcher.js";
 import { createZlibStreamCompressor, createZstdStreamCompressor } from "./compression.js";
 import { VoiceGatewayServer } from "./voice.js";
 import { packETF, unpackETF } from "./etf.js";
-import type { GatewaySession, ResumableState } from "./session.js";
+import type { GatewaySession, ResumableState, Shard } from "./session.js";
 
 const API_VERSION = 10;
 /** Max events retained per session for RESUME replay. */
@@ -37,6 +37,13 @@ const VIEW_GATED = /^(MESSAGE_|THREAD_|TYPING_START$|CHANNEL_PINS_UPDATE$)/;
 const CHANGES_VISIBILITY =
   /^(CHANNEL_(CREATE|UPDATE|DELETE)|GUILD_(CREATE|UPDATE|MEMBER_UPDATE|ROLE_UPDATE|ROLE_DELETE)|VOICE_STATE_UPDATE)$/;
 
+/** Whether a shard handles a guild. Events without a guild go to shard 0; a malformed guild id belongs to none. */
+const isOnShard = (shard: Shard | null, guildId: string | null | undefined): boolean => {
+  if (!shard) return true;
+  const id = guildId ?? "0";
+  return /^\d+$/.test(id) && Number((BigInt(id) >> 22n) % BigInt(shard[1])) === shard[0];
+};
+
 /**
  * The recipient fields the fan-out filter reads and mutates. Both live `GatewaySession`s
  * and disconnected `ResumableState`s satisfy this, so one filter path serves both.
@@ -45,6 +52,7 @@ interface FanOutRecipient {
   intents: number;
   botUserSnowflake: string | null;
   applicationSnowflake: string | null;
+  shard: Shard | null;
   guildIds: Set<string>;
   hiddenChannelIds: Set<string>;
 }
@@ -130,7 +138,7 @@ export class GatewayServer {
    * range (a non-array, wrong length, non-integer, num_shards < 1, or shard_id outside
    * `0 <= shard_id < num_shards`).
    */
-  private validateShard(raw: unknown): [number, number] | null | "invalid" {
+  private validateShard(raw: unknown): Shard | null | "invalid" {
     if (raw === undefined || raw === null) return null;
     if (!Array.isArray(raw) || raw.length !== 2) return "invalid";
     const [shardId, numShards] = raw;
@@ -163,6 +171,7 @@ export class GatewayServer {
       intents: 0,
       botUserSnowflake: null,
       applicationSnowflake: null,
+      shard: null,
       guildIds: new Set(),
       hiddenChannelIds: new Set(),
       seq: 0,
@@ -358,13 +367,19 @@ export class GatewayServer {
       ? ds.applications.findOneBy("snowflake", tokenRecord.application_snowflake)
       : ds.applications.findOneBy("bot_user_snowflake", botUser.snowflake);
 
-    const guildIds = new Set(ds.members.findBy("user_snowflake", botUser.snowflake).map((m) => m.guild_snowflake));
+    const guildIds = new Set(
+      ds.members
+        .findBy("user_snowflake", botUser.snowflake)
+        .map((m) => m.guild_snowflake)
+        .filter((id) => isOnShard(shard, id)),
+    );
 
     session.identified = true;
     session.token = token;
     session.intents = intents;
     session.botUserSnowflake = botUser.snowflake;
     session.applicationSnowflake = application?.snowflake ?? null;
+    session.shard = shard;
     session.guildIds = guildIds;
 
     ds.gatewaySessions.insert({
@@ -481,6 +496,7 @@ export class GatewayServer {
     session.intents = state.intents;
     session.botUserSnowflake = state.botUserSnowflake;
     session.applicationSnowflake = state.applicationSnowflake;
+    session.shard = state.shard;
     session.guildIds = state.guildIds;
     session.hiddenChannelIds = state.hiddenChannelIds;
     session.seq = state.seq;
@@ -712,6 +728,7 @@ export class GatewayServer {
 
   private routeEvent(r: FanOutRecipient, event: GatewayEvent, deliver: (payload: unknown) => void): void {
     if (event.applicationId && r.applicationSnowflake !== event.applicationId) return;
+    if (!isOnShard(r.shard, event.guildId)) return;
 
     // Membership transition targeted at one bot, bypassing the guild-membership filter:
     // a bot added to a guild mid-session (GUILD_CREATE) is not yet "in" the guild, and a
@@ -875,6 +892,7 @@ export class GatewayServer {
         intents: session.intents,
         botUserSnowflake: session.botUserSnowflake,
         applicationSnowflake: session.applicationSnowflake,
+        shard: session.shard,
         guildIds: session.guildIds,
         hiddenChannelIds: session.hiddenChannelIds,
         seq: session.seq,

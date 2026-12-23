@@ -231,6 +231,5 @@ gateway resume with a replay buffer, opt-in permission enforcement (403/50013), 
 per-route + global rate limiting with `X-RateLimit-*` headers are all implemented.
 
 A few cloud-only behaviors are emulated in shape but cannot be bit-identical to Discord's
-production service: exact rate-limit wall-clock timing, voice payload encryption / DAVE
-end-to-end encryption, and multi-process sharding coordination (the emulator always
-presents a single shard).
+production service: exact rate-limit wall-clock timing and voice payload encryption / DAVE
+end-to-end encryption.

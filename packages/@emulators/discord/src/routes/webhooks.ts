@@ -15,15 +15,16 @@ import {
   redactMessageContent,
   recordAudit,
   AuditLogEvent,
-  flagsAfterEdit,
+  interactionExpired,
+  invalidWebhookToken,
   isEphemeral,
   parseMessageBody,
   MessageFlags,
 } from "../helpers.js";
 import { createMessage } from "../factories.js";
 import {
-  mentionColumns,
   mentionInput,
+  messageEdit,
   normalizePoll,
   validateComponentsV2Edit,
   validatePollRequest,
@@ -226,6 +227,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
     // Interaction followup: the token matches a stored interaction.
     const interaction = ds.interactions.findOneBy("token", token);
     if (interaction) {
+      if (interactionExpired(interaction)) return invalidWebhookToken(c);
       const application = ds.applications.findOneBy("snowflake", id) ?? ds.applications.all()[0];
       if (!interaction.channel_snowflake || !application) return notFound(c);
 
@@ -240,17 +242,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
         const existingOriginal = ds.messages.findOneBy("snowflake", existingOriginalSnowflake);
         if (existingOriginal && (existingOriginal.flags & MessageFlags.Loading) !== 0) {
           // Edit the loading placeholder in place (clear Loading flag, apply new content).
-          const patch: Record<string, unknown> = {
-            edited_timestamp: new Date().toISOString(),
-            flags: flagsAfterEdit(existingOriginal.flags, body.flags) & ~MessageFlags.Loading,
-          };
-          // A null content clears it, which turning a reply into a Components V2 message requires.
-          if (typeof body.content === "string" || body.content === null)
-            Object.assign(patch, { content: body.content ?? "" }, mentionColumns(body));
-          if (body.embeds !== undefined) patch.embeds = body.embeds;
-          if (body.components !== undefined) patch.components = body.components;
-          if (uploaded.length > 0) patch.attachments = uploaded;
-          if (body.poll) patch.poll = normalizePoll(body.poll);
+          const patch = messageEdit(existingOriginal, body, uploaded);
           const v2Error = validateComponentsV2Edit(c, existingOriginal, patch);
           if (v2Error) return v2Error;
           ds.messages.update(existingOriginal.id, patch);
@@ -276,6 +268,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
         channelSnowflake: interaction.channel_snowflake,
         guildSnowflake: interaction.guild_snowflake,
         authorSnowflake: application.bot_user_snowflake,
+        interactionSnowflake: interaction.snowflake,
         content: typeof body.content === "string" ? body.content : "",
         embeds: (body.embeds as unknown[]) ?? [],
         components: (body.components as unknown[]) ?? [],
