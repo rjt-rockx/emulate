@@ -196,8 +196,11 @@ export class VoiceGatewayServer {
         }
         break;
       case VoiceOpcodes.Speaking: {
-        const d = (payload.d ?? {}) as { speaking?: number; user_id?: string };
-        this.send(ws, { op: VoiceOpcodes.Speaking, d: { speaking: d.speaking ?? 0, ssrc, user_id: d.user_id ?? "0" } });
+        // Receivers map the SSRC of incoming audio to a user with this.
+        const { speaking = 0 } = (payload.d ?? {}) as { speaking?: number };
+        const update = { op: VoiceOpcodes.Speaking, d: { speaking, ssrc, user_id: participant.userId || "0" } };
+        this.send(ws, update);
+        if (participant.guildId) this.broadcastToGuild(participant, update);
         break;
       }
       case VoiceOpcodes.Resume:

@@ -13,6 +13,7 @@ export const discord: ConsoleService = {
     { name: "guild_id", label: "Guild id", hint: "Filled in when you run List guilds." },
     { name: "channel_id", label: "Channel id", hint: "Filled in when you run List channels." },
     { name: "message_id", label: "Message id", hint: "Filled in when you run Send message." },
+    { name: "owner_id", label: "Owner id", hint: "Filled in when you run Show guild." },
   ],
   groups: [
     {
@@ -32,6 +33,14 @@ export const discord: ConsoleService = {
           path: "/api/v10/users/@me/guilds",
           headers: bot,
           captures: { guild_id: "0.id" },
+        },
+        {
+          label: "Show guild",
+          description: "Returns the guild and keeps the id of its owner, the developer user, in owner_id.",
+          method: "GET",
+          path: "/api/v10/guilds/{{guild_id}}",
+          headers: bot,
+          captures: { owner_id: "owner_id" },
         },
       ],
     },
@@ -89,7 +98,11 @@ export const discord: ConsoleService = {
           method: "POST",
           path: "/__emulate/messages",
           headers: botJson,
-          body: JSON.stringify({ channelSnowflake: "{{channel_id}}", content: "Is anyone around?" }, null, 2),
+          body: JSON.stringify(
+            { channel_id: "{{channel_id}}", author_id: "{{owner_id}}", content: "Is anyone around?" },
+            null,
+            2,
+          ),
         },
       ],
     },

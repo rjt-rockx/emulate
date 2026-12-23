@@ -403,7 +403,13 @@ export class GatewayServer {
 
   private handleRequestGuildMembers(session: GatewaySession, data: unknown): void {
     if (!session.identified) return;
-    const d = (data ?? {}) as { guild_id?: string; user_ids?: string[] | string; nonce?: string; limit?: number };
+    const d = (data ?? {}) as {
+      guild_id?: string;
+      query?: string;
+      user_ids?: string[] | string;
+      nonce?: string;
+      limit?: number;
+    };
     const guildId = typeof d.guild_id === "string" ? d.guild_id : "";
     if (!guildId || !session.guildIds.has(guildId)) return;
     const ds = getDiscordStore(this.store);
@@ -411,6 +417,16 @@ export class GatewayServer {
     if (d.user_ids) {
       const ids = new Set(Array.isArray(d.user_ids) ? d.user_ids : [d.user_ids]);
       members = members.filter((m) => ids.has(m.user_snowflake));
+    } else {
+      if (typeof d.query === "string" && d.query) {
+        const query = d.query.toLowerCase();
+        members = members.filter((m) => {
+          const username = ds.users.findOneBy("snowflake", m.user_snowflake)?.username;
+          return [username, m.nick].some((name) => name?.toLowerCase().startsWith(query));
+        });
+      }
+      // A limit of 0 asks for every match.
+      if (typeof d.limit === "number" && d.limit > 0) members = members.slice(0, d.limit);
     }
     this.dispatch(session, "GUILD_MEMBERS_CHUNK", {
       guild_id: guildId,
@@ -446,6 +462,12 @@ export class GatewayServer {
     // A seq beyond anything we ever dispatched is invalid -> 4007.
     if (clientSeq > state.seq) {
       this.closeSession(session, GatewayCloseCodes.InvalidSeq, "Invalid seq");
+      return;
+    }
+
+    // Events the client missed have left the buffer, so the session cannot be replayed in full.
+    if (state.buffer.length > 0 && state.buffer[0].seq > clientSeq + 1) {
+      this.send(session, { op: GatewayOpcodes.InvalidSession, d: false });
       return;
     }
 
@@ -695,8 +717,12 @@ export class GatewayServer {
       return;
     }
 
-    if (!intentsAllow(r.intents, event.requiredIntents)) return;
+    // A bot is always told about changes to its own member, even without the GUILD_MEMBERS intent.
+    const isOwnMember =
+      event.t === "GUILD_MEMBER_UPDATE" && (event.d as { user?: { id?: string } }).user?.id === r.botUserSnowflake;
+    if (!isOwnMember && !intentsAllow(r.intents, event.requiredIntents)) return;
     if (event.guildId != null && !r.guildIds.has(event.guildId)) return;
+    if (event.guildId == null && !event.applicationId && !this.isInDirectMessage(r, event)) return;
     if (event.guildId && /^CHANNEL_(CREATE|UPDATE|DELETE)$/.test(event.t)) {
       deliver(this.channelFor(r, event.t, event.d as APIChannel));
       return;
@@ -715,6 +741,17 @@ export class GatewayServer {
     if (hidden && t !== "CHANNEL_DELETE") r.hiddenChannelIds.add(channel.id);
     else r.hiddenChannelIds.delete(channel.id);
     return hidden ? toObfuscatedChannel(channel) : channel;
+  }
+
+  /** Events in a direct or group message go only to its participants; other guild-less events go to everyone. */
+  private isInDirectMessage(r: FanOutRecipient, event: GatewayEvent): boolean {
+    const d = event.d as { id?: string; channel_id?: string; recipients?: Array<{ id: string }> };
+    const isChannel = /^CHANNEL_(CREATE|UPDATE|DELETE)$/.test(event.t);
+    const channelId = isChannel ? d.id : d.channel_id;
+    if (!channelId) return true;
+    const stored = getDiscordStore(this.store).channels.findOneBy("snowflake", channelId);
+    const recipients = stored?.recipient_snowflakes ?? d.recipients?.map((user) => user.id);
+    return !recipients || recipients.includes(r.botUserSnowflake ?? "");
   }
 
   private canViewEvent(r: FanOutRecipient, event: GatewayEvent): boolean {
@@ -747,6 +784,11 @@ export class GatewayServer {
    * authored by, nor mentions, the recipient's bot (matching real Discord behavior).
    */
   private dataFor(intents: number, botUserSnowflake: string | null, event: GatewayEvent): unknown {
+    // `member` is the recipient's own membership in the thread, so only the creator gets it.
+    if (event.t === "THREAD_CREATE") {
+      const { member, ...thread } = event.d as { member?: { user_id?: string } };
+      return member && member.user_id !== botUserSnowflake ? thread : event.d;
+    }
     return this.withGatewayGuildId(event, this.chooseData(intents, botUserSnowflake, event));
   }
 

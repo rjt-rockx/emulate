@@ -167,6 +167,19 @@ export function requirePermission(
   return discordError(c, 403, "Missing Permissions", 50013);
 }
 
+/** Guild expressions (emojis and stickers) need either the create or the manage permission. */
+export function requireExpressionPermission(
+  c: Context<AppEnv>,
+  store: Store,
+  userSnowflake: string | undefined,
+  guildId: string,
+): Response | null {
+  return (
+    requirePermission(c, store, userSnowflake, PermissionFlags.CreateGuildExpressions, { guildId }) &&
+    requirePermission(c, store, userSnowflake, PermissionFlags.ManageGuildExpressions, { guildId })
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Multipart-aware body parsing (file uploads)
 // ---------------------------------------------------------------------------
@@ -204,7 +217,11 @@ export async function parseMessageBody(
   }
   // The client may pass attachment metadata (id -> filename/description) in payload_json.
   const meta = new Map<string, Record<string, unknown>>();
-  for (const a of (body.attachments as Array<Record<string, unknown>> | undefined) ?? []) {
+  // Interaction callbacks nest it under `data`, and forum posts under `message`.
+  const metaSource = [body, body.data, body.message].find((part) =>
+    Array.isArray((part as { attachments?: unknown } | null | undefined)?.attachments),
+  ) as { attachments: Array<Record<string, unknown>> } | undefined;
+  for (const a of metaSource?.attachments ?? []) {
     if (a && a.id != null) meta.set(String(a.id), a);
   }
   const attachments: Array<Record<string, unknown>> = [];
@@ -216,7 +233,7 @@ export async function parseMessageBody(
     const m = meta.get(id) ?? {};
     const filename = (m.filename as string | undefined) ?? file.name ?? `file_${idx}`;
     attachments.push({
-      id,
+      id: snowflake(),
       filename,
       size: file.size ?? 0,
       url: `${baseUrl}/attachments/${channelId}/${snowflake()}/${encodeURIComponent(filename)}`,
@@ -227,6 +244,20 @@ export async function parseMessageBody(
     idx++;
   }
   return { body, attachments };
+}
+
+/**
+ * The attachments a message has after an edit: the ones the request's `attachments` list keeps (all of
+ * them when it has no list) plus the newly uploaded ones. Undefined when the edit leaves them alone.
+ */
+export function attachmentsAfterEdit(
+  current: unknown[],
+  body: Record<string, unknown>,
+  uploaded: Array<Record<string, unknown>>,
+): unknown[] | undefined {
+  if (!Array.isArray(body.attachments)) return uploaded.length > 0 ? [...current, ...uploaded] : undefined;
+  const kept = new Set((body.attachments as Array<{ id?: unknown } | null>).map((a) => String(a?.id)));
+  return [...current.filter((a) => kept.has(String((a as { id?: unknown }).id))), ...uploaded];
 }
 
 // ---------------------------------------------------------------------------
@@ -318,6 +349,34 @@ export function getGuildMember(
   userSnowflake: string,
 ): DiscordGuildMember | undefined {
   return ds.members.findBy("guild_snowflake", guildSnowflake).find((m) => m.user_snowflake === userSnowflake);
+}
+
+/**
+ * Take a user out of a guild (leave, kick, ban or prune) and announce it. The removed user, when it is a
+ * connected bot, is told with a GUILD_DELETE and gets no more of the guild's events.
+ */
+export function removeGuildMember(ds: DiscordStore, bus: DiscordEventBus, guildId: string, userId: string): void {
+  const member = getGuildMember(ds, guildId, userId);
+  if (!member) return;
+  ds.members.delete(member.id);
+  const guild = ds.guilds.findOneBy("snowflake", guildId);
+  if (guild) {
+    ds.guilds.update(guild.id, { member_snowflakes: guild.member_snowflakes.filter((s) => s !== userId) });
+  }
+  const user = ds.users.findOneBy("snowflake", userId);
+  bus.publish({
+    t: "GUILD_MEMBER_REMOVE",
+    guildId,
+    requiredIntents: Intents.GuildMembers,
+    d: { guild_id: guildId, user: user ? toAPIUser(user) : { id: userId } },
+  });
+  bus.publish({
+    t: "GUILD_DELETE",
+    guildId,
+    requiredIntents: 0,
+    targetUserId: userId,
+    d: { id: guildId, unavailable: false },
+  });
 }
 
 export interface Pagination {

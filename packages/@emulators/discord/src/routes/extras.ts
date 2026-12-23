@@ -18,6 +18,7 @@ import {
   requireBot,
   requireGuild,
   requireMessage,
+  removeGuildMember,
   requirePermission,
   readBody,
 } from "../helpers.js";
@@ -154,6 +155,10 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
     const messageId = c.req.param("messageId");
     const message = requireMessage(c, ds, channelId, messageId);
     if (message instanceof Response) return message;
+    if (message.guild_snowflake) {
+      const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.PinMessages, { channelId });
+      if (denied) return denied;
+    }
     ds.messages.update(message.id, { pinned });
     // B6: Derive last_pin_timestamp from the newest remaining pinned message (null when none remain).
     const currentPins = ds.messages.findBy("channel_snowflake", channelId).filter((m) => m.pinned);
@@ -162,7 +167,7 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
     bus.publish({
       t: "CHANNEL_PINS_UPDATE",
       guildId: message.guild_snowflake,
-      requiredIntents: Intents.Guilds,
+      requiredIntents: message.guild_snowflake ? Intents.Guilds : Intents.DirectMessages,
       d: {
         guild_id: message.guild_snowflake ?? undefined,
         channel_id: channelId,
@@ -229,6 +234,8 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
     const guild = ds.guilds.findOneBy("snowflake", guildId);
     const user = ds.users.findOneBy("snowflake", userId);
     if (!guild || !user) return notFound(c);
+    const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.BanMembers, { guildId });
+    if (denied) return denied;
     const body = (await c.req.json().catch(() => ({}))) as {
       reason?: string;
       delete_message_seconds?: number;
@@ -239,18 +246,7 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
       ds.bans.insert({ guild_snowflake: guildId, user_snowflake: userId, reason });
     }
     deleteRecentMessages(ds, guildId, userId, body.delete_message_seconds, body.delete_message_days);
-    // Remove the member if present.
-    const member = ds.members.findBy("guild_snowflake", guildId).find((m) => m.user_snowflake === userId);
-    if (member) {
-      ds.members.delete(member.id);
-      ds.guilds.update(guild.id, { member_snowflakes: guild.member_snowflakes.filter((s) => s !== userId) });
-      bus.publish({
-        t: "GUILD_MEMBER_REMOVE",
-        guildId,
-        requiredIntents: Intents.GuildMembers,
-        d: { guild_id: guildId, user: toAPIUser(user) },
-      });
-    }
+    removeGuildMember(ds, bus, guildId, userId);
     bus.publish({
       t: "GUILD_BAN_ADD",
       guildId,
@@ -273,6 +269,8 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
     const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const userId = c.req.param("userId");
+    const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.BanMembers, { guildId });
+    if (denied) return denied;
     const ban = ds.bans.findBy("guild_snowflake", guildId).find((b) => b.user_snowflake === userId);
     if (!ban) return unknownBan(c);
     ds.bans.delete(ban.id);
@@ -301,6 +299,9 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
     const guildId = c.req.param("guildId");
     const guild = requireGuild(c, ds, guildId);
     if (guild instanceof Response) return guild;
+    const bulkFlags = PermissionFlags.BanMembers | PermissionFlags.ManageGuild;
+    const denied = requirePermission(c, store, auth.user?.snowflake, bulkFlags, { guildId });
+    if (denied) return denied;
     const body = (await c.req.json().catch(() => ({}))) as {
       user_ids?: string[];
       reason?: string;
@@ -319,17 +320,7 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
       }
       ds.bans.insert({ guild_snowflake: guildId, user_snowflake: userId, reason });
       deleteRecentMessages(ds, guildId, userId, body.delete_message_seconds);
-      const member = ds.members.findBy("guild_snowflake", guildId).find((m) => m.user_snowflake === userId);
-      if (member) {
-        ds.members.delete(member.id);
-        ds.guilds.update(guild.id, { member_snowflakes: guild.member_snowflakes.filter((s) => s !== userId) });
-        bus.publish({
-          t: "GUILD_MEMBER_REMOVE",
-          guildId,
-          requiredIntents: Intents.GuildMembers,
-          d: { guild_id: guildId, user: toAPIUser(user) },
-        });
-      }
+      removeGuildMember(ds, bus, guildId, userId);
       bus.publish({
         t: "GUILD_BAN_ADD",
         guildId,
@@ -357,6 +348,12 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
     const { auth, ds } = g;
     const channel = ds.channels.findOneBy("snowflake", c.req.param("channelId"));
     if (!channel) return unknownChannel(c);
+    if (channel.guild_snowflake) {
+      const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.CreateInstantInvite, {
+        channelId: channel.snowflake,
+      });
+      if (denied) return denied;
+    }
     const body = (await c.req.json().catch(() => ({}))) as {
       max_age?: number;
       max_uses?: number;

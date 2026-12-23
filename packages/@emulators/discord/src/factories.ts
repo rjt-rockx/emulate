@@ -1,7 +1,7 @@
 import type { DiscordStore } from "./store.js";
 import { snowflake } from "./helpers.js";
 import { generateEd25519KeyPair } from "./interactions/ed25519.js";
-import { ChannelType, isVoiceType, isForumType } from "./constants.js";
+import { ChannelType, isVoiceType, isForumType, isThreadType } from "./constants.js";
 import type {
   DiscordUser,
   DiscordApplication,
@@ -298,6 +298,29 @@ export function createChannel(ds: DiscordStore, input: CreateChannelInput): Disc
         }
       : {}),
   });
+}
+
+/**
+ * Remove what goes with a deleted channel: its messages, child threads, thread members, webhooks and
+ * invites. The channels of a deleted category stay, without a parent, and are returned.
+ */
+export function deleteChannelContents(ds: DiscordStore, channel: DiscordChannel): DiscordChannel[] {
+  const id = channel.snowflake;
+  for (const m of ds.messages.findBy("channel_snowflake", id)) ds.messages.delete(m.id);
+  for (const m of ds.threadMembers.findBy("thread_snowflake", id)) ds.threadMembers.delete(m.id);
+  for (const w of ds.webhooks.findBy("channel_snowflake", id)) ds.webhooks.delete(w.id);
+  for (const i of ds.invites.findBy("channel_snowflake", id)) ds.invites.delete(i.id);
+  const orphans: DiscordChannel[] = [];
+  for (const child of ds.channels.findBy("parent_snowflake", id)) {
+    if (isThreadType(child.type)) {
+      deleteChannelContents(ds, child);
+      ds.channels.delete(child.id);
+    } else {
+      ds.channels.update(child.id, { parent_snowflake: null });
+      orphans.push(ds.channels.findOneBy("snowflake", child.snowflake)!);
+    }
+  }
+  return orphans;
 }
 
 export interface CreateMessageInput {

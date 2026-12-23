@@ -17,6 +17,7 @@ import {
   unknownScheduledEvent,
   requireBot,
   permissionsEnforced,
+  requireExpressionPermission,
 } from "../helpers.js";
 import { computeGuildPermissions, hasPermission, PermissionFlags } from "../permissions.js";
 import { Intents } from "../gateway/intents.js";
@@ -331,6 +332,8 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
     const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     if (!ds.guilds.findOneBy("snowflake", guildId)) return notFound(c);
+    const denied = requireExpressionPermission(c, store, auth.user?.snowflake, guildId);
+    if (denied) return denied;
     const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, unknown>;
 
     // name: 2-30 characters.
@@ -415,6 +418,8 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
     const { auth, ds } = g;
     const sticker = ds.stickers.findOneBy("snowflake", c.req.param("stickerId"));
     if (!sticker || sticker.guild_snowflake !== c.req.param("guildId")) return notFound(c);
+    const denied = requireExpressionPermission(c, store, auth.user?.snowflake, sticker.guild_snowflake);
+    if (denied) return denied;
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const patch: Record<string, unknown> = {};
     if (typeof body.name === "string") {
@@ -458,6 +463,8 @@ export function guildResourcesRoutes(ctx: DiscordRouteContext): void {
     const { auth, ds } = g;
     const sticker = ds.stickers.findOneBy("snowflake", c.req.param("stickerId"));
     if (!sticker || sticker.guild_snowflake !== c.req.param("guildId")) return notFound(c);
+    const denied = requireExpressionPermission(c, store, auth.user?.snowflake, sticker.guild_snowflake);
+    if (denied) return denied;
     const guildId = sticker.guild_snowflake;
     ds.stickers.delete(sticker.id);
     dispatchStickersUpdate(ds, guildId);

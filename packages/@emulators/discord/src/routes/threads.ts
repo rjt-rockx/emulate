@@ -11,12 +11,15 @@ import {
   toAPIChannel,
   toAPIMember,
   toAPIMessage,
+  redactMessageContent,
+  parseMessageBody,
   recordAudit,
   AuditLogEvent,
   requirePermission,
   discordError,
 } from "../helpers.js";
 import { createMessage } from "../factories.js";
+import { mentionInput } from "../messageBody.js";
 import { Intents } from "../gateway/intents.js";
 import type { DiscordChannel } from "../entities.js";
 import { PermissionFlags } from "../permissions.js";
@@ -130,7 +133,7 @@ function createThread(
 }
 
 export function threadsRoutes(ctx: DiscordRouteContext): void {
-  const { app, store, bus } = ctx;
+  const { app, store, bus, baseUrl } = ctx;
 
   // Thread search within a (forum/media) channel. Minimal result set; the endpoint exists and
   // conforms to the spec's ThreadSearchResponse shape.
@@ -194,13 +197,14 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
       creatorSnowflake,
       joined?.joined_at ?? new Date().toISOString(),
     );
-    if (extra) Object.assign(payload, extra);
+    // `extra` (a forum post's message) is only for the caller; bots get the message from MESSAGE_CREATE.
     bus.publish({
       t: "THREAD_CREATE",
       guildId: thread.guild_snowflake,
       requiredIntents: Intents.Guilds,
       d: { ...payload, newly_created: true },
     });
+    if (extra) Object.assign(payload, extra);
     if (thread.guild_snowflake) {
       recordAudit(ds, bus, {
         guildSnowflake: thread.guild_snowflake,
@@ -269,7 +273,8 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
     if (!THREADABLE_PARENT_TYPES.has(parent.type)) {
       return invalidFormBody(c, { channel_id: "Cannot execute action on this channel type" });
     }
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    // A forum post may carry files, so accept multipart/form-data too.
+    const { body, attachments: uploaded } = await parseMessageBody(c, baseUrl, parentChannelId);
     // T-1: Start Thread requires SEND_MESSAGES in the parent channel.
     const deniedStart = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SendMessages, {
       channelId: parentChannelId,
@@ -292,7 +297,7 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
         Array.isArray(msgParams.embeds) ||
         Array.isArray(msgParams.sticker_ids) ||
         Array.isArray(msgParams.components);
-      if (!body.message || !hasContent) {
+      if (uploaded.length === 0 && (!body.message || !hasContent)) {
         return invalidFormBody(c, {
           message: "You must provide at least one of content, embeds, sticker_ids, components, or files[n]",
         });
@@ -323,15 +328,22 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
         embeds: Array.isArray(msgParams.embeds) ? (msgParams.embeds as unknown[]) : [],
         components: Array.isArray(msgParams.components) ? (msgParams.components as unknown[]) : [],
         stickerSnowflakes: Array.isArray(msgParams.sticker_ids) ? (msgParams.sticker_ids as string[]) : [],
+        attachments: uploaded,
+        ...mentionInput(msgParams),
       });
+      const payload = toAPIMessage(message, ds);
+      const response = finishThread(c, ds, thread, auth.user!.snowflake, { message: payload });
+      // After THREAD_CREATE, because clients drop messages in channels they do not know yet.
       bus.publish({
         t: "MESSAGE_CREATE",
         guildId: thread.guild_snowflake,
         requiredIntents: thread.guild_snowflake ? Intents.GuildMessages : Intents.DirectMessages,
-        d: toAPIMessage(message, ds),
+        d: payload,
+        redactedData: redactMessageContent(payload),
         messageAuthorId: message.author_snowflake,
+        messageMentionIds: message.mention_snowflakes,
       });
-      return finishThread(c, ds, thread, auth.user!.snowflake, { message: toAPIMessage(message, ds) });
+      return response;
     }
 
     // Text/announcement: type defaults to PRIVATE_THREAD (12) to match legacy behavior.

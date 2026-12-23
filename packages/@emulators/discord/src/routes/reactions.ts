@@ -20,12 +20,13 @@ interface ParsedEmoji {
 }
 
 /**
- * Parse the URL-encoded `:emoji` path param: unicode emoji or custom `name:id`. For a custom
+ * Parse the URL-encoded `:emoji` path param: unicode emoji, custom `name:id`, or animated
+ * `a:name:id` as discord.js sends it. For a custom
  * emoji, the `animated` flag is resolved from the stored emoji entity so the serialized reaction
  * reflects the real emoji.
  */
 function parseEmoji(raw: string, ds: DiscordStore): ParsedEmoji {
-  const decoded = decodeURIComponent(raw);
+  const decoded = decodeURIComponent(raw).replace(/^a:(?=[^:]+:\d+$)/, "");
   if (decoded.includes(":")) {
     const [name, id] = decoded.split(":");
     const stored = id ? ds.emojis.findOneBy("snowflake", id) : undefined;
@@ -49,6 +50,9 @@ export function reactionsRoutes(ctx: DiscordRouteContext): void {
     if (!message || message.channel_snowflake !== channelId) return null;
     return message;
   };
+
+  const reactionIntents = (guildSnowflake: string | null) =>
+    guildSnowflake ? Intents.GuildMessageReactions : Intents.DirectMessageReactions;
 
   const reactionKey = (name: string, id: string | null) => (id ? `${name}:${id}` : name);
 
@@ -97,7 +101,7 @@ export function reactionsRoutes(ctx: DiscordRouteContext): void {
     bus.publish({
       t: "MESSAGE_REACTION_ADD",
       guildId: message.guild_snowflake,
-      requiredIntents: Intents.GuildMessageReactions,
+      requiredIntents: reactionIntents(message.guild_snowflake),
       d: {
         user_id: auth.user!.snowflake,
         channel_id: channelId,
@@ -128,7 +132,7 @@ export function reactionsRoutes(ctx: DiscordRouteContext): void {
     bus.publish({
       t: "MESSAGE_REACTION_REMOVE",
       guildId: message.guild_snowflake,
-      requiredIntents: Intents.GuildMessageReactions,
+      requiredIntents: reactionIntents(message.guild_snowflake),
       d: {
         user_id: userSnowflake,
         channel_id: channelId,
@@ -199,7 +203,7 @@ export function reactionsRoutes(ctx: DiscordRouteContext): void {
     bus.publish({
       t: "MESSAGE_REACTION_REMOVE_EMOJI",
       guildId: message.guild_snowflake,
-      requiredIntents: Intents.GuildMessageReactions,
+      requiredIntents: reactionIntents(message.guild_snowflake),
       d: {
         channel_id: channelId,
         message_id: messageId,
@@ -223,7 +227,7 @@ export function reactionsRoutes(ctx: DiscordRouteContext): void {
     bus.publish({
       t: "MESSAGE_REACTION_REMOVE_ALL",
       guildId: message.guild_snowflake,
-      requiredIntents: Intents.GuildMessageReactions,
+      requiredIntents: reactionIntents(message.guild_snowflake),
       d: { channel_id: channelId, message_id: messageId, guild_id: message.guild_snowflake ?? undefined },
     });
     return new Response(null, { status: 204 });

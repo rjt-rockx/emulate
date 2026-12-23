@@ -1,6 +1,22 @@
+import type { Context, AppEnv } from "@emulators/core";
 import type { DiscordRouteContext } from "../context.js";
 import { getDiscordStore } from "../store.js";
-import { requireBot, notFound, discordError, invalidFormBody, toAPIMessage, redactMessageContent } from "../helpers.js";
+import {
+  attachmentsAfterEdit,
+  requireBot,
+  notFound,
+  unknownMessage,
+  unknownWebhook,
+  discordError,
+  invalidFormBody,
+  isEphemeral,
+  MessageFlags,
+  parseMessageBody,
+  toAPIMessage,
+  redactMessageContent,
+} from "../helpers.js";
+import type { DiscordMessage } from "../entities.js";
+import { mentionColumns } from "../messageBody.js";
 import { ComponentType } from "../constants.js";
 import { Intents } from "../gateway/intents.js";
 import { buildInteraction, type TriggerInput } from "../interactions/trigger.js";
@@ -13,7 +29,7 @@ import {
 } from "../interactions/dispatch.js";
 
 export function interactionsRoutes(ctx: DiscordRouteContext): void {
-  const { app, store, bus } = ctx;
+  const { app, store, bus, baseUrl } = ctx;
 
   // Respond to an interaction (used by Gateway bots after INTERACTION_CREATE).
   app.post("/api/v:version/interactions/:interactionId/:token/callback", async (c) => {
@@ -31,7 +47,9 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
     if (interaction.callback_used) {
       return discordError(c, 400, "Interaction has already been acknowledged.", 40060);
     }
-    const response = (await c.req.json().catch(() => ({ type: 1 }))) as InteractionResponse;
+    // Replies with files arrive as multipart/form-data.
+    const parsed = await parseMessageBody(c, baseUrl, interaction.channel_snowflake ?? "");
+    const response = { type: 1, ...parsed.body } as InteractionResponse;
 
     // Validate flags on message-bearing callbacks.
     const callbackType = response.type;
@@ -87,7 +105,7 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
       }
     }
 
-    const result = applyInteractionResponse(ds, bus, store, interaction, response);
+    const result = applyInteractionResponse(ds, bus, store, interaction, response, parsed.attachments);
 
     // with_response is a boolean query param; Discord accepts both `true` and `1` (discord.py 2.7+
     // sends `1`). Treat any documented truthy value as true.
@@ -128,88 +146,87 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
     return new Response(null, { status: 204 });
   });
 
-  // Original interaction response (the message created by the first callback).
-  const resolveOriginal = (token: string) => {
+  /**
+   * The message a token-authenticated webhook route addresses: the interaction's `@original`, or a message
+   * sent with that webhook or interaction token. @discordjs/rest percent-encodes `@original`, which Hono decodes.
+   */
+  const resolveMessage = (c: Context<AppEnv>): DiscordMessage | Response => {
     const ds = getDiscordStore(store);
-    const messageSnowflake = getOriginalResponse(store, token);
-    return messageSnowflake ? ds.messages.findOneBy("snowflake", messageSnowflake) : undefined;
+    const token = c.req.param("token") ?? "";
+    const messageId = c.req.param("messageId") ?? "";
+    if (messageId === "@original") {
+      return ds.messages.findOneBy("snowflake", getOriginalResponse(store, token) ?? "") ?? notFound(c);
+    }
+    const webhook = ds.webhooks.findOneBy("snowflake", c.req.param("appId") ?? "");
+    const interaction = ds.interactions.findOneBy("token", token);
+    const isWebhook = webhook?.token === token;
+    if (!isWebhook && !interaction) return unknownWebhook(c);
+    const message = ds.messages.findOneBy("snowflake", messageId);
+    const sentWithToken = isWebhook
+      ? message?.webhook_snowflake === webhook.snowflake
+      : message?.channel_snowflake === interaction?.channel_snowflake &&
+        message?.author_snowflake ===
+          ds.applications.findOneBy("snowflake", interaction?.application_snowflake ?? "")?.bot_user_snowflake;
+    return message && sentWithToken ? message : unknownMessage(c);
   };
-
-  // The original interaction response is addressed as `@original`. @discordjs/rest percent-encodes
-  // the segment to `%40original`, which Hono decodes back to `@original` in `:messageId` — so the
-  // generic handlers below recognize that decoded value and delegate here (real Discord decodes the
-  // path identically). `:messageId` for a real snowflake never collides since snowflakes are digits.
-  const originalGet = (c: Parameters<Parameters<typeof app.get>[1]>[0]) => {
-    const ds = getDiscordStore(store);
-    const message = resolveOriginal(c.req.param("token"));
-    if (!message) return notFound(c);
-    return c.json(toAPIMessage(message, ds));
-  };
-  const originalPatch = async (c: Parameters<Parameters<typeof app.patch>[1]>[0]) => {
-    const ds = getDiscordStore(store);
-    const message = resolveOriginal(c.req.param("token"));
-    if (!message) return notFound(c);
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    const patch: Record<string, unknown> = { edited_timestamp: new Date().toISOString() };
-    if (typeof body.content === "string") patch.content = body.content;
-    if (body.embeds !== undefined) patch.embeds = body.embeds;
-    if (body.components !== undefined) patch.components = body.components;
-    ds.messages.update(message.id, patch);
-    const updated = ds.messages.findOneBy("snowflake", message.snowflake)!;
-    const payload = toAPIMessage(updated, ds);
-    bus.publish({
-      t: "MESSAGE_UPDATE",
-      guildId: updated.guild_snowflake,
-      requiredIntents: updated.guild_snowflake ? Intents.GuildMessages : Intents.DirectMessages,
-      d: payload,
-      redactedData: redactMessageContent(payload),
-      messageAuthorId: updated.author_snowflake,
-    });
-    return c.json(payload);
-  };
-  const originalDelete = (c: Parameters<Parameters<typeof app.delete>[1]>[0]) => {
-    const ds = getDiscordStore(store);
-    const message = resolveOriginal(c.req.param("token"));
-    if (!message) return notFound(c);
-    ds.messages.delete(message.id);
-    return new Response(null, { status: 204 });
-  };
-
-  app.get("/api/v:version/webhooks/:appId/:token/messages/@original", originalGet);
-  app.patch("/api/v:version/webhooks/:appId/:token/messages/@original", originalPatch);
-  app.delete("/api/v:version/webhooks/:appId/:token/messages/@original", originalDelete);
 
   // Note: POST /webhooks/:id/:token (interaction followup OR webhook execute) is handled in
   // webhooks.ts, which disambiguates by whether the token is an interaction or webhook token.
 
   app.get("/api/v:version/webhooks/:appId/:token/messages/:messageId", (c) => {
-    if (c.req.param("messageId") === "@original") return originalGet(c);
-    const ds = getDiscordStore(store);
-    const message = ds.messages.findOneBy("snowflake", c.req.param("messageId"));
-    if (!message) return notFound(c);
-    return c.json(toAPIMessage(message, ds));
+    const message = resolveMessage(c);
+    if (message instanceof Response) return message;
+    return c.json(toAPIMessage(message, getDiscordStore(store)));
   });
 
   app.patch("/api/v:version/webhooks/:appId/:token/messages/:messageId", async (c) => {
-    if (c.req.param("messageId") === "@original") return originalPatch(c);
     const ds = getDiscordStore(store);
-    const message = ds.messages.findOneBy("snowflake", c.req.param("messageId"));
-    if (!message) return notFound(c);
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    const patch: Record<string, unknown> = { edited_timestamp: new Date().toISOString() };
-    if (typeof body.content === "string") patch.content = body.content;
+    const message = resolveMessage(c);
+    if (message instanceof Response) return message;
+    const { body, attachments: uploaded } = await parseMessageBody(c, baseUrl, message.channel_snowflake);
+    // Editing a deferred response is what ends its "thinking" state.
+    const patch: Record<string, unknown> = {
+      edited_timestamp: new Date().toISOString(),
+      flags: message.flags & ~MessageFlags.Loading,
+    };
+    if (typeof body.content === "string") Object.assign(patch, { content: body.content }, mentionColumns(body));
     if (body.embeds !== undefined) patch.embeds = body.embeds;
     if (body.components !== undefined) patch.components = body.components;
+    const attachments = attachmentsAfterEdit(message.attachments, body, uploaded);
+    if (attachments) patch.attachments = attachments;
     ds.messages.update(message.id, patch);
-    return c.json(toAPIMessage(ds.messages.findOneBy("snowflake", message.snowflake)!, ds));
+    const updated = ds.messages.findOneBy("snowflake", message.snowflake)!;
+    const payload = toAPIMessage(updated, ds);
+    if (!isEphemeral(updated.flags)) {
+      bus.publish({
+        t: "MESSAGE_UPDATE",
+        guildId: updated.guild_snowflake,
+        requiredIntents: updated.guild_snowflake ? Intents.GuildMessages : Intents.DirectMessages,
+        d: payload,
+        redactedData: redactMessageContent(payload),
+        messageAuthorId: updated.author_snowflake,
+        messageMentionIds: updated.mention_snowflakes,
+      });
+    }
+    return c.json(payload);
   });
 
   app.delete("/api/v:version/webhooks/:appId/:token/messages/:messageId", (c) => {
-    if (c.req.param("messageId") === "@original") return originalDelete(c);
-    const ds = getDiscordStore(store);
-    const message = ds.messages.findOneBy("snowflake", c.req.param("messageId"));
-    if (!message) return notFound(c);
-    ds.messages.delete(message.id);
+    const message = resolveMessage(c);
+    if (message instanceof Response) return message;
+    getDiscordStore(store).messages.delete(message.id);
+    if (!isEphemeral(message.flags)) {
+      bus.publish({
+        t: "MESSAGE_DELETE",
+        guildId: message.guild_snowflake,
+        requiredIntents: message.guild_snowflake ? Intents.GuildMessages : Intents.DirectMessages,
+        d: {
+          id: message.snowflake,
+          channel_id: message.channel_snowflake,
+          guild_id: message.guild_snowflake ?? undefined,
+        },
+      });
+    }
     return new Response(null, { status: 204 });
   });
 

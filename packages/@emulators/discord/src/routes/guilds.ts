@@ -10,10 +10,11 @@ import {
   toAPIMember,
   toAPIEmoji,
   toAPISticker,
-  toAPIUser,
   recordAudit,
   AuditLogEvent,
   auditReason,
+  removeGuildMember,
+  requireExpressionPermission,
   requirePermission,
   permissionsEnforced,
   discordError,
@@ -23,7 +24,14 @@ import {
   requireGuild,
   getGuildMember,
 } from "../helpers.js";
-import { createGuild, createRole, addGuildMember, createEmoji, type CreateRoleInput } from "../factories.js";
+import {
+  createGuild,
+  createRole,
+  addGuildMember,
+  createEmoji,
+  type CreateRoleInput,
+  deleteChannelContents,
+} from "../factories.js";
 import { Intents } from "../gateway/intents.js";
 import { PermissionFlags } from "../permissions.js";
 import type { DiscordStore } from "../store.js";
@@ -110,12 +118,10 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     if (Object.keys(patch).length > 0) ds.members.update(member.id, patch);
     const updated = getGuildMember(ds, guildId, auth.user!.snowflake)!;
     const apiMember = toAPIMember(updated, ds);
-    // The bot's own GUILD_MEMBER_UPDATE is always delivered, even without GUILD_MEMBERS intent.
     bus.publish({
       t: "GUILD_MEMBER_UPDATE",
       guildId,
-      requiredIntents: 0,
-      targetUserId: auth.user!.snowflake,
+      requiredIntents: Intents.GuildMembers,
       d: { ...apiMember, guild_id: guildId },
     });
     return c.json(apiMember);
@@ -130,7 +136,15 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     const member = getGuildMember(ds, guildId, auth.user!.snowflake);
     if (!member) return unknownMember(c);
     const body = (await c.req.json().catch(() => ({}))) as { nick?: string | null };
-    if (body.nick !== undefined) ds.members.update(member.id, { nick: body.nick });
+    if (body.nick !== undefined) {
+      ds.members.update(member.id, { nick: body.nick });
+      bus.publish({
+        t: "GUILD_MEMBER_UPDATE",
+        guildId,
+        requiredIntents: Intents.GuildMembers,
+        d: { ...toAPIMember(getGuildMember(ds, guildId, auth.user!.snowflake)!, ds), guild_id: guildId },
+      });
+    }
     return c.json({ nick: body.nick ?? null });
   });
 
@@ -392,8 +406,7 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     // Cascade: messages in guild channels, then channels, then roles, members, emojis, guild.
     const channels = ds.channels.findBy("guild_snowflake", guildId);
     for (const ch of channels) {
-      const msgs = ds.messages.findBy("channel_snowflake", ch.snowflake);
-      for (const m of msgs) ds.messages.delete(m.id);
+      deleteChannelContents(ds, ch);
       ds.channels.delete(ch.id);
     }
     const roles = ds.roles.findBy("guild_snowflake", guildId);
@@ -441,21 +454,28 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
   app.patch("/api/v:version/guilds/:guildId/roles", async (c) => {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
-    const { ds } = g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     {
       const _g = requireGuild(c, ds, guildId);
       if (_g instanceof Response) return _g;
     }
+    const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageRoles, { guildId });
+    if (denied) return denied;
     const body = (await c.req.json().catch(() => [])) as Array<{ id: string; position?: number }>;
     for (const entry of Array.isArray(body) ? body : []) {
       const role = ds.roles.findOneBy("snowflake", entry.id);
-      if (role && role.guild_snowflake === guildId && entry.position !== undefined) {
-        ds.roles.update(role.id, { position: entry.position });
-      }
+      if (!role || role.guild_snowflake !== guildId || entry.position == null || entry.position === role.position)
+        continue;
+      ds.roles.update(role.id, { position: entry.position });
+      bus.publish({
+        t: "GUILD_ROLE_UPDATE",
+        guildId,
+        requiredIntents: Intents.Guilds,
+        d: { guild_id: guildId, role: toAPIRole(ds.roles.findOneBy("snowflake", role.snowflake)!) },
+      });
     }
     const roles = ds.roles.findBy("guild_snowflake", guildId).map(toAPIRole);
-    bus.publish({ t: "GUILD_ROLE_UPDATE", guildId, requiredIntents: Intents.Guilds, d: { guild_id: guildId, roles } });
     return c.json(roles);
   });
 
@@ -725,6 +745,17 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     } catch {
       // no-op
     }
+    const isSelf = auth.user?.snowflake === userId;
+    const needed: Array<[string, bigint]> = [
+      ["nick", isSelf ? PermissionFlags.ChangeNickname : PermissionFlags.ManageNicknames],
+      ["roles", PermissionFlags.ManageRoles],
+      ["mute", PermissionFlags.MuteMembers],
+      ["deaf", PermissionFlags.DeafenMembers],
+      ["communication_disabled_until", PermissionFlags.ModerateMembers],
+    ];
+    const flags = needed.reduce((all, [field, flag]) => (body[field] === undefined ? all : all | flag), 0n);
+    const denied = flags ? requirePermission(c, store, auth.user?.snowflake, flags, { guildId }) : null;
+    if (denied) return denied;
     const patch: Record<string, unknown> = {};
     if (body.nick !== undefined) patch.nick = body.nick;
     if (body.roles !== undefined) patch.role_snowflakes = body.roles;
@@ -737,13 +768,10 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     if (Object.keys(patch).length > 0) ds.members.update(member.id, patch);
     const updated = getGuildMember(ds, guildId, userId)!;
     const apiMember = toAPIMember(updated, ds);
-    // A bot's own member update is delivered regardless of the GUILD_MEMBERS intent.
-    const isSelf = auth.user?.snowflake === userId;
     bus.publish({
       t: "GUILD_MEMBER_UPDATE",
       guildId,
-      requiredIntents: isSelf ? 0 : Intents.GuildMembers,
-      ...(isSelf ? { targetUserId: userId } : {}),
+      requiredIntents: Intents.GuildMembers,
       d: { ...apiMember, guild_id: guildId },
     });
     // MemberUpdate for non-role field changes (nick, deaf, mute, timeout).
@@ -804,18 +832,7 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     if (!member) return unknownMember(c);
     const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.KickMembers, { guildId });
     if (denied) return denied;
-    const user = ds.users.findOneBy("snowflake", userId);
-    ds.members.delete(member.id);
-    // Remove from guild.member_snowflakes.
-    ds.guilds.update(guild.id, {
-      member_snowflakes: guild.member_snowflakes.filter((s) => s !== userId),
-    });
-    bus.publish({
-      t: "GUILD_MEMBER_REMOVE",
-      guildId,
-      requiredIntents: Intents.GuildMembers,
-      d: { guild_id: guildId, user: user ? toAPIUser(user) : { id: userId } },
-    });
+    removeGuildMember(ds, bus, guildId, userId);
     recordAudit(ds, bus, {
       guildSnowflake: guildId,
       actionType: AuditLogEvent.MemberKick,
@@ -880,6 +897,8 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     const roleId = c.req.param("roleId");
     const member = getGuildMember(ds, guildId, userId);
     if (!member) return unknownMember(c);
+    const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageRoles, { guildId });
+    if (denied) return denied;
     if (member.role_snowflakes.includes(roleId)) {
       ds.members.update(member.id, { role_snowflakes: member.role_snowflakes.filter((r) => r !== roleId) });
       const updated = getGuildMember(ds, guildId, userId)!;
@@ -935,6 +954,8 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     const guildId = c.req.param("guildId");
     const guild = requireGuild(c, ds, guildId);
     if (guild instanceof Response) return guild;
+    const denied = requireExpressionPermission(c, store, auth.user?.snowflake, guildId);
+    if (denied) return denied;
     let body: Record<string, unknown> = {};
     try {
       body = await c.req.json();
@@ -982,6 +1003,8 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     const emojiId = c.req.param("emojiId");
     const guild = requireGuild(c, ds, guildId);
     if (guild instanceof Response) return guild;
+    const denied = requireExpressionPermission(c, store, auth.user?.snowflake, guildId);
+    if (denied) return denied;
     const emoji = ds.emojis.findOneBy("snowflake", emojiId);
     if (!emoji || emoji.guild_snowflake !== guildId) return unknownEmoji(c);
     let body: Record<string, unknown> = {};
@@ -1022,6 +1045,8 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
     const emojiId = c.req.param("emojiId");
     const guild = requireGuild(c, ds, guildId);
     if (guild instanceof Response) return guild;
+    const denied = requireExpressionPermission(c, store, auth.user?.snowflake, guildId);
+    if (denied) return denied;
     const emoji = ds.emojis.findOneBy("snowflake", emojiId);
     if (!emoji || emoji.guild_snowflake !== guildId) return unknownEmoji(c);
     ds.emojis.delete(emoji.id);

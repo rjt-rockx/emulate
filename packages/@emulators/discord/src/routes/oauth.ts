@@ -43,6 +43,19 @@ function getPendingCodes(store: Store): Map<string, PendingCode> {
 /** Sent on every authorization redirect (RFC 9207). */
 const ISSUER = "https://discord.com";
 
+/** Client credentials sent with HTTP Basic, which Discord accepts in place of the form fields. */
+function basicCredentials(header: string | undefined): { id: string; secret: string } | undefined {
+  const encoded = /^Basic\s+(\S+)$/i.exec(header ?? "")?.[1];
+  if (!encoded) return undefined;
+  const [, id, secret] = /^([^:]*):(.*)$/s.exec(Buffer.from(encoded, "base64").toString("utf8")) ?? [];
+  if (id === undefined) return undefined;
+  try {
+    return { id: decodeURIComponent(id), secret: decodeURIComponent(secret) };
+  } catch {
+    return { id, secret };
+  }
+}
+
 export function oauthRoutes(ctx: DiscordRouteContext): void {
   const { app, store, baseUrl } = ctx;
 
@@ -172,8 +185,9 @@ export function oauthRoutes(ctx: DiscordRouteContext): void {
     const ds = getDiscordStore(store);
     const form = await c.req.parseBody();
     const grantType = bodyStr(form.grant_type);
-    const clientId = bodyStr(form.client_id);
-    const clientSecret = bodyStr(form.client_secret);
+    const basic = basicCredentials(c.req.header("authorization"));
+    const clientId = basic?.id ?? bodyStr(form.client_id);
+    const clientSecret = basic?.secret ?? bodyStr(form.client_secret);
     const oauthApp = clientId ? ds.oauthApps.findOneBy("client_id", clientId) : undefined;
 
     // O1: Require client authentication — missing/empty client_secret or unknown client_id → 401.

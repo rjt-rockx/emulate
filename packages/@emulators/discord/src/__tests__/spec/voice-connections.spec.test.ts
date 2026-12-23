@@ -292,6 +292,26 @@ describe("voice-connections.mdx — Speaking", () => {
     expect(d.speaking).toBe(5);
     expect(typeof d.ssrc).toBe("number");
   });
+
+  it("tells the other participants which user an SSRC belongs to", async () => {
+    emu = await startDiscordTestEmulator();
+    const join = async (userId: string) => {
+      const { ws, next } = await connectVoice(`${emu.gatewayUrl}voice?v=8`);
+      sockets.push(ws);
+      await next(); // Hello
+      ws.send(JSON.stringify({ op: VoiceOpcodes.Identify, d: { server_id: "1", user_id: userId } }));
+      const ready = (await next()).d as { ssrc: number };
+      return { ws, next, ssrc: ready.ssrc };
+    };
+    const listener = await join("2");
+    const speaker = await join("3");
+    expect((await listener.next()).op).toBe(VoiceOpcodes.ClientsConnect);
+    speaker.ws.send(JSON.stringify({ op: VoiceOpcodes.Speaking, d: { speaking: 1, delay: 0, ssrc: speaker.ssrc } }));
+    expect(await listener.next()).toEqual({
+      op: VoiceOpcodes.Speaking,
+      d: { speaking: 1, ssrc: speaker.ssrc, user_id: "3" },
+    });
+  });
 });
 
 describe("voice-connections.mdx — Resuming Voice Connection", () => {

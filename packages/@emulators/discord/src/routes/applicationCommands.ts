@@ -252,6 +252,41 @@ interface CommandInput {
   handler?: number | null;
 }
 
+/** The settings of a command as its request states them, with Discord's defaults for the ones left out. */
+function commandFields(body: CommandInput) {
+  return {
+    description: body.description ?? "",
+    options: body.options ?? [],
+    default_member_permissions: body.default_member_permissions ?? null,
+    dm_permission: body.dm_permission ?? true,
+    nsfw: body.nsfw ?? false,
+    integration_types: body.integration_types ?? [0],
+    contexts: body.contexts ?? null,
+    name_localizations: body.name_localizations ?? null,
+    description_localizations: body.description_localizations ?? null,
+    default_permission: body.default_permission ?? true,
+    handler: body.handler ?? null,
+    version: snowflake(),
+  };
+}
+
+/** Replace every command in a scope. A command whose type and name are listed again keeps its id. */
+function overwriteCommands(
+  ds: DiscordStore,
+  appId: string,
+  guildId: string | null,
+  body: CommandInput[],
+): DiscordApplicationCommand[] {
+  const key = (cmd: CommandInput) => `${cmd.type ?? 1}:${cmd.name}`;
+  const listed = new Set(body.map(key));
+  const existing = ds.commands.findBy("application_snowflake", appId).filter((cmd) => cmd.guild_snowflake === guildId);
+  for (const cmd of existing) if (!listed.has(key(cmd))) ds.commands.delete(cmd.id);
+  return body.map((entry) => {
+    const { cmd, isNew } = upsertCommand(ds, appId, guildId, entry);
+    return isNew ? cmd : ds.commands.update(cmd.id, commandFields(entry))!;
+  });
+}
+
 function upsertCommand(
   ds: DiscordStore,
   appId: string,
@@ -292,20 +327,9 @@ function upsertCommand(
     snowflake: snowflake(),
     application_snowflake: appId,
     guild_snowflake: guildId,
-    type: body.type ?? 1,
+    type: cmdType,
     name: body.name ?? "command",
-    description: body.description ?? "",
-    options: body.options ?? [],
-    default_member_permissions: body.default_member_permissions ?? null,
-    dm_permission: body.dm_permission ?? true,
-    nsfw: body.nsfw ?? false,
-    integration_types: body.integration_types ?? [0],
-    contexts: body.contexts ?? null,
-    name_localizations: body.name_localizations ?? null,
-    description_localizations: body.description_localizations ?? null,
-    default_permission: body.default_permission ?? true,
-    handler: body.handler ?? null,
-    version: snowflake(),
+    ...commandFields(body),
   });
   return { cmd, isNew: true };
 }
@@ -390,13 +414,8 @@ export function applicationCommandsRoutes(ctx: DiscordRouteContext): void {
       const errors = validateCommand(entry);
       if (errors) return discordError(c, 400, "Invalid Form Body", 50035, { errors });
     }
-    for (const cmd of ds.commands.findBy("application_snowflake", appId).filter((x) => x.guild_snowflake === guildId)) {
-      ds.commands.delete(cmd.id);
-    }
-    const created = (Array.isArray(body) ? body : []).map((b) =>
-      toAPIApplicationCommand(upsertCommand(ds, appId, guildId, b).cmd),
-    );
-    return c.json(created);
+    const commands = overwriteCommands(ds, appId, guildId, Array.isArray(body) ? body : []);
+    return c.json(commands.map(toAPIApplicationCommand));
   });
 
   app.get("/api/v:version/applications/:appId/guilds/:guildId/commands/:commandId", (c) => {
@@ -485,13 +504,8 @@ export function applicationCommandsRoutes(ctx: DiscordRouteContext): void {
       const errors = validateCommand(entry);
       if (errors) return discordError(c, 400, "Invalid Form Body", 50035, { errors });
     }
-    for (const cmd of ds.commands.findBy("application_snowflake", appId).filter((x) => x.guild_snowflake === null)) {
-      ds.commands.delete(cmd.id);
-    }
-    const created = (Array.isArray(body) ? body : []).map((b) =>
-      toAPIApplicationCommand(upsertCommand(ds, appId, null, b).cmd),
-    );
-    return c.json(created);
+    const commands = overwriteCommands(ds, appId, null, Array.isArray(body) ? body : []);
+    return c.json(commands.map(toAPIApplicationCommand));
   });
 
   app.get("/api/v:version/applications/:appId/commands/:commandId", (c) => {

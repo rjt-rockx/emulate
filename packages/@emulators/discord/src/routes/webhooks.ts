@@ -3,6 +3,7 @@ import type { DiscordRouteContext } from "../context.js";
 import { getDiscordStore, type DiscordStore } from "../store.js";
 import {
   requireBot,
+  requirePermission,
   notFound,
   discordError,
   invalidFormBody,
@@ -19,7 +20,9 @@ import {
   MessageFlags,
 } from "../helpers.js";
 import { createMessage } from "../factories.js";
+import { mentionColumns, mentionInput, normalizePoll, validatePollRequest } from "../messageBody.js";
 import { Intents } from "../gateway/intents.js";
+import { PermissionFlags } from "../permissions.js";
 import { getOriginalResponse, setOriginalResponse } from "../interactions/dispatch.js";
 import type { APIWebhook } from "discord-api-types/v10";
 import type { DiscordWebhook } from "../entities.js";
@@ -62,6 +65,15 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
     });
   };
 
+  const requireManageWebhooks = (c: Context<AppEnv>, userId: string | undefined, channelId: string) =>
+    requirePermission(c, store, userId, PermissionFlags.ManageWebhooks, { channelId });
+
+  /** The check for the routes that name a webhook by id alone; an unknown one is left to the handler's 404. */
+  const requireManageThisWebhook = (c: Context<AppEnv>, userId: string | undefined) => {
+    const webhook = getDiscordStore(store).webhooks.findOneBy("snowflake", c.req.param("webhookId") ?? "");
+    return webhook ? requireManageWebhooks(c, userId, webhook.channel_snowflake) : null;
+  };
+
   // ----- Channel / guild webhook management -----
   app.post("/api/v:version/channels/:channelId/webhooks", async (c) => {
     const g = requireBot(c, store);
@@ -69,6 +81,8 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
     const { auth, ds } = g;
     const channel = ds.channels.findOneBy("snowflake", c.req.param("channelId"));
     if (!channel) return unknownChannel(c);
+    const denied = requireManageWebhooks(c, auth.user?.snowflake, channel.snowflake);
+    if (denied) return denied;
     const body = (await c.req.json().catch(() => ({}))) as { name?: string; avatar?: string | null };
     const webhookName = body.name ?? "Captain Hook";
     // Validate webhook name: must be 1-80 chars and must not contain "clyde" or "discord" (case-insensitive).
@@ -162,7 +176,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
   app.patch("/api/v:version/webhooks/:webhookId", (c) => {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
-    return modify(c, false);
+    return requireManageThisWebhook(c, g.auth.user?.snowflake) ?? modify(c, false);
   });
   app.patch("/api/v:version/webhooks/:webhookId/:token", (c) => modify(c, true));
 
@@ -187,7 +201,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
     const { auth } = g;
-    return remove(c, false, auth.user?.snowflake ?? null);
+    return requireManageThisWebhook(c, auth.user?.snowflake) ?? remove(c, false, auth.user?.snowflake ?? null);
   });
   app.delete("/api/v:version/webhooks/:webhookId/:token", (c) => remove(c, true));
 
@@ -198,6 +212,9 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
     const token = c.req.param("token");
     // Accept JSON or multipart/form-data (file uploads).
     const { body, attachments: uploaded } = await parseMessageBody(c, baseUrl, id);
+
+    const pollError = body.poll ? validatePollRequest(c, body.poll) : null;
+    if (pollError) return pollError;
 
     // Interaction followup: the token matches a stored interaction.
     const interaction = ds.interactions.findOneBy("token", token);
@@ -220,7 +237,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
             edited_timestamp: new Date().toISOString(),
             flags: existingOriginal.flags & ~MessageFlags.Loading,
           };
-          if (typeof body.content === "string") patch.content = body.content;
+          if (typeof body.content === "string") Object.assign(patch, { content: body.content }, mentionColumns(body));
           if (body.embeds !== undefined) patch.embeds = body.embeds;
           if (body.components !== undefined) patch.components = body.components;
           ds.messages.update(existingOriginal.id, patch);
@@ -234,6 +251,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
               d: payload,
               redactedData: redactMessageContent(payload),
               messageAuthorId: updated.author_snowflake,
+              messageMentionIds: updated.mention_snowflakes,
             });
           }
           return c.json(payload);
@@ -249,6 +267,8 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
         embeds: (body.embeds as unknown[]) ?? [],
         components: (body.components as unknown[]) ?? [],
         attachments: uploaded,
+        poll: normalizePoll(body.poll),
+        ...mentionInput(body),
         flags: typeof body.flags === "number" ? body.flags : 0,
       });
       if (!existingOriginalSnowflake) setOriginalResponse(store, token, message.snowflake);
@@ -262,6 +282,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
           d: payload,
           redactedData: redactMessageContent(payload),
           messageAuthorId: application.bot_user_snowflake,
+          messageMentionIds: message.mention_snowflakes,
         });
       }
       return c.json(payload);
@@ -315,6 +336,8 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
       embeds: (body.embeds as unknown[]) ?? [],
       components: effectiveComponents,
       attachments: uploaded,
+      poll: normalizePoll(body.poll),
+      ...mentionInput(body),
       tts: body.tts === true,
       flags: rawFlags,
       webhookSnowflake: webhook.snowflake,
@@ -329,6 +352,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
       d: payload,
       redactedData: redactMessageContent(payload),
       messageAuthorId: message.author_snowflake,
+      messageMentionIds: message.mention_snowflakes,
     });
     // ?wait=true returns the created message; otherwise Discord returns 204.
     if (c.req.query("wait") === "true") return c.json(payload);

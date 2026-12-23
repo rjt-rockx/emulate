@@ -142,9 +142,9 @@ discord:
 ```
 
 Strictness flags let you exercise a bot's error handling: with `enforce_permissions`,
-permission-gated actions (send message, manage roles/channels, kick, ban) return
-`403 { code: 50013 }` unless the bot's roles grant them (guild owners and Administrator
-bypass). Rate limits can likewise be tightened at runtime via `setRateLimitConfig(store, …)`
+permission-gated actions (send message, manage roles/channels/webhooks/emojis, edit members,
+delete others' messages, pin, kick, ban) return `403 { code: 50013 }` unless the bot's roles
+grant them (guild owners and Administrator bypass). Rate limits can likewise be tightened at runtime via `setRateLimitConfig(store, …)`
 to drive a bot into `429`s.
 
 ## REST endpoints (under `/api/v10`)

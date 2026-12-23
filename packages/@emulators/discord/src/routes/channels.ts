@@ -29,7 +29,7 @@ import {
   snowflake,
   requirePermission,
 } from "../helpers.js";
-import { createChannel } from "../factories.js";
+import { createChannel, deleteChannelContents } from "../factories.js";
 import { Intents } from "../gateway/intents.js";
 import {
   canViewChannel,
@@ -151,7 +151,10 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   app.patch("/api/v:version/guilds/:guildId/channels", async (c) => {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
-    const { ds } = g;
+    const { auth, ds } = g;
+    const guildId = c.req.param("guildId");
+    const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageChannels, { guildId });
+    if (denied) return denied;
     const body = (await c.req.json().catch(() => [])) as Array<{
       id: string;
       position?: number;
@@ -159,11 +162,20 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
     }>;
     for (const entry of Array.isArray(body) ? body : []) {
       const channel = ds.channels.findOneBy("snowflake", entry.id);
-      if (!channel) continue;
+      if (!channel || channel.guild_snowflake !== guildId) continue;
       const patch: Record<string, unknown> = {};
-      if (entry.position !== undefined) patch.position = entry.position;
-      if (entry.parent_id !== undefined) patch.parent_snowflake = entry.parent_id;
-      if (Object.keys(patch).length > 0) ds.channels.update(channel.id, patch);
+      if (entry.position != null && entry.position !== channel.position) patch.position = entry.position;
+      if (entry.parent_id !== undefined && entry.parent_id !== channel.parent_snowflake) {
+        patch.parent_snowflake = entry.parent_id;
+      }
+      if (Object.keys(patch).length === 0) continue;
+      ds.channels.update(channel.id, patch);
+      bus.publish({
+        t: "CHANNEL_UPDATE",
+        guildId,
+        requiredIntents: Intents.Guilds,
+        d: toAPIChannel(ds.channels.findOneBy("snowflake", channel.snowflake)!, ds),
+      });
     }
     return new Response(null, { status: 204 });
   });
@@ -368,7 +380,6 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
     if (deniedDelete) return deniedDelete;
     const payload = toAPIChannel(channel, ds);
     const isThread = isThreadType(channel.type);
-    for (const m of ds.messages.findBy("channel_snowflake", channel.snowflake)) ds.messages.delete(m.id);
     ds.channels.delete(channel.id);
     bus.publish({
       t: isThread ? "THREAD_DELETE" : "CHANNEL_DELETE",
@@ -376,6 +387,15 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
       requiredIntents: Intents.Guilds,
       d: payload,
     });
+    // Afterwards, because the gateway still needs a private thread's members to route its THREAD_DELETE.
+    for (const child of deleteChannelContents(ds, channel)) {
+      bus.publish({
+        t: "CHANNEL_UPDATE",
+        guildId: child.guild_snowflake,
+        requiredIntents: Intents.Guilds,
+        d: toAPIChannel(child, ds),
+      });
+    }
     if (!isThread) {
       recordAudit(ds, bus, {
         guildSnowflake: channel.guild_snowflake,
@@ -403,7 +423,7 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
     bus.publish({
       t: "TYPING_START",
       guildId: channel.guild_snowflake,
-      requiredIntents: Intents.GuildMessageTyping,
+      requiredIntents: channel.guild_snowflake ? Intents.GuildMessageTyping : Intents.DirectMessageTyping,
       d: {
         channel_id: channel.snowflake,
         guild_id: channel.guild_snowflake ?? undefined,
@@ -569,6 +589,7 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
       d: payload,
       redactedData: redactMessageContent(payload),
       messageAuthorId: updated.author_snowflake,
+      messageMentionIds: updated.mention_snowflakes,
     });
     return c.json(payload);
   });
@@ -629,14 +650,20 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   const setPinnedNew = (channelIdParam: string, messageIdParam: string, pinned: boolean, c: Context<AppEnv>) => {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
-    const { ds } = g;
+    const { auth, ds } = g;
     const message = requireMessage(c, ds, channelIdParam, messageIdParam);
     if (message instanceof Response) return message;
+    if (message.guild_snowflake) {
+      const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.PinMessages, {
+        channelId: channelIdParam,
+      });
+      if (denied) return denied;
+    }
     ds.messages.update(message.id, { pinned });
     bus.publish({
       t: "CHANNEL_PINS_UPDATE",
       guildId: message.guild_snowflake,
-      requiredIntents: Intents.Guilds,
+      requiredIntents: message.guild_snowflake ? Intents.Guilds : Intents.DirectMessages,
       d: {
         guild_id: message.guild_snowflake ?? undefined,
         channel_id: channelIdParam,

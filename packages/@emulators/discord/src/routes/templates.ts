@@ -311,6 +311,8 @@ export function templatesRoutes(ctx: DiscordRouteContext): void {
         if (placeholderId === 0) {
           // @everyone — already created, map to the guild's @everyone role (snowflake == guild id).
           roleIdMap.set(0, guild.snowflake);
+          const everyone = ds.roles.findOneBy("snowflake", guild.snowflake);
+          if (everyone) ds.roles.update(everyone.id, { permissions: String(snapRole.permissions ?? "0") });
         } else {
           // Create the role and record the mapping.
           const role = createRole(ds, guild.snowflake, {
@@ -318,7 +320,7 @@ export function templatesRoutes(ctx: DiscordRouteContext): void {
             color: typeof snapRole.color === "number" ? snapRole.color : 0,
             hoist: snapRole.hoist === true,
             mentionable: snapRole.mentionable === true,
-            permissions: typeof snapRole.permissions === "number" ? String(snapRole.permissions) : "0",
+            permissions: String(snapRole.permissions ?? "0"),
           });
           roleIdMap.set(placeholderId, role.snowflake);
         }

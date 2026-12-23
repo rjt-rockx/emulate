@@ -737,6 +737,26 @@ describe("gateway spec: Request Guild Members (op 8) -> Guild Members Chunk", ()
     expect(members.length).toBe(1);
     expect(members[0].user.id).toBe(botId);
   });
+
+  it("filters members by query prefix and caps them at limit", async () => {
+    emu = await startDiscordTestEmulator();
+    const gid = getDiscordStore(emu.store).guilds.findOneBy("name", "Emulate Server")!.snowflake;
+    const conn = await connect(`${emu.gatewayUrl}?v=10&encoding=json`);
+    sockets.push(conn.ws);
+    await conn.next(); // Hello
+    await identify(conn, Intents.Guilds | Intents.GuildMembers);
+    await conn.waitFor("GUILD_CREATE");
+
+    const request = async (d: Record<string, unknown>) => {
+      conn.ws.send(JSON.stringify({ op: GatewayOpcodes.RequestGuildMembers, d: { guild_id: gid, ...d } }));
+      const { members } = (await conn.waitFor("GUILD_MEMBERS_CHUNK")).d as {
+        members: Array<{ user: { username: string } }>;
+      };
+      return members.map((m) => m.user.username);
+    };
+    expect(await request({ query: "DEV", limit: 5 })).toEqual(["developer"]);
+    expect(await request({ query: "", limit: 1 })).toHaveLength(1);
+  });
 });
 
 describe("gateway spec: intent gating of Gateway events (gateway.mdx List of Intents)", () => {

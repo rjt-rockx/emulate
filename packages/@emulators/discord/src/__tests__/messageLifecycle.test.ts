@@ -1,0 +1,162 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { AppEnv, Hono, Store } from "@emulators/core";
+import { createDiscordTestApp, api, botHeaders, json, seededIds, type SeededIds } from "./helpers.js";
+import { createChannel, createEmoji, createMessage } from "../factories.js";
+import type { GatewayEvent } from "../gateway/dispatcher.js";
+import { Intents } from "../gateway/intents.js";
+import { getDiscordRuntime } from "../runtime.js";
+import { getDiscordStore, type DiscordStore } from "../store.js";
+
+interface Message {
+  id: string;
+  content: string;
+  flags: number;
+  attachments: Array<{ id: string; filename: string; description?: string }>;
+}
+
+describe("message lifecycle through interactions, webhooks and uploads", () => {
+  let app: Hono<AppEnv>;
+  let store: Store;
+  let ds: DiscordStore;
+  let ids: SeededIds;
+  let events: GatewayEvent[];
+  let unsubscribe: () => void;
+
+  beforeEach(() => {
+    ({ app, store } = createDiscordTestApp());
+    ds = getDiscordStore(store);
+    ids = seededIds(store);
+    events = [];
+    unsubscribe = getDiscordRuntime(store).bus.subscribe((event) => events.push(event));
+  });
+  afterEach(() => unsubscribe());
+
+  const send = (method: string, path: string, body?: unknown) =>
+    app.request(api(path), {
+      method,
+      headers: body instanceof FormData ? { Authorization: "Bot test_bot_token" } : botHeaders(),
+      body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
+    });
+
+  const trigger = async (input: Record<string, unknown>) =>
+    json<{ id: string; token: string }>(
+      await app.request("/__emulate/interactions", {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ channelSnowflake: ids.general, ...input }),
+      }),
+    );
+
+  const upload = (payload: unknown, name = "a.txt"): FormData => {
+    const form = new FormData();
+    form.set("payload_json", JSON.stringify(payload));
+    form.set("files[0]", new File(["hi"], name));
+    return form;
+  };
+
+  const botMessage = (channel = ids.general, guild: string | null = ids.guild) =>
+    createMessage(ds, { channelSnowflake: channel, guildSnowflake: guild, authorSnowflake: ids.bot, content: "old" });
+
+  it("keeps an edited deferred reply when a followup is sent", async () => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 5 });
+    const original = await json<Message>(
+      await send("PATCH", `/webhooks/${ids.app}/${t.token}/messages/@original`, { content: "answer" }),
+    );
+    expect(original.flags & 128).toBe(0);
+    const followup = await json<Message>(await send("POST", `/webhooks/${ids.app}/${t.token}`, { content: "more" }));
+    expect(followup.id).not.toBe(original.id);
+    expect(ds.messages.findOneBy("snowflake", original.id)?.content).toBe("answer");
+  });
+
+  it.each([6, 7])("resolves @original to the component's message after a type %i callback", async (type) => {
+    const message = botMessage();
+    const t = await trigger({ type: 3, customId: "b", messageSnowflake: message.snowflake });
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type, data: {} });
+    const res = await send("PATCH", `/webhooks/${ids.app}/${t.token}/messages/@original`, { content: "new" });
+    expect(res.status).toBe(200);
+    expect((await json<Message>(res)).id).toBe(message.snowflake);
+  });
+
+  it("does not announce edits of ephemeral replies", async () => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 4, data: { content: "x", flags: 64 } });
+    await send("PATCH", `/webhooks/${ids.app}/${t.token}/messages/@original`, { content: "secret" });
+    expect(events.filter((event) => event.t.startsWith("MESSAGE_"))).toEqual([]);
+  });
+
+  it("accepts files on interaction replies, message edits and forum posts", async () => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    const data = { content: "with file", attachments: [{ id: 0, description: "alt" }] };
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, upload({ type: 4, data }));
+    const reply = await json<Message>(await send("GET", `/webhooks/${ids.app}/${t.token}/messages/@original`));
+    expect(reply).toMatchObject({ content: "with file", attachments: [{ filename: "a.txt", description: "alt" }] });
+
+    const path = `/channels/${ids.general}/messages/${reply.id}`;
+    const kept = { attachments: [{ id: reply.attachments[0].id }, { id: 0 }], content: "edited" };
+    const both = await json<Message>(await send("PATCH", path, upload(kept, "b.txt")));
+    expect(both.content).toBe("edited");
+    expect(both.attachments.map((a) => a.filename)).toEqual(["a.txt", "b.txt"]);
+    expect((await json<Message>(await send("PATCH", path, { attachments: [] }))).attachments).toEqual([]);
+
+    const forum = createChannel(ds, { name: "forum", type: 15, guildSnowflake: ids.guild });
+    const post = await send("POST", `/channels/${forum.snowflake}/threads`, upload({ name: "p", message: {} }));
+    expect(post.status).toBe(201);
+    expect((await json<{ message: Message }>(post)).message.attachments).toHaveLength(1);
+  });
+
+  it("announces a forum post before its message, whose content is redactable", async () => {
+    const forum = createChannel(ds, { name: "forum", type: 15, guildSnowflake: ids.guild });
+    await send("POST", `/channels/${forum.snowflake}/threads`, { name: "p", message: { content: "body" } });
+    const [thread, message] = events.filter((event) => /^(THREAD|MESSAGE)_CREATE$/.test(event.t));
+    expect(thread.t).toBe("THREAD_CREATE");
+    expect(thread.d).not.toHaveProperty("message");
+    expect(message.redactedData).toMatchObject({ content: "" });
+  });
+
+  it("only edits and deletes webhook messages with the token that sent them, and announces both", async () => {
+    const hook = await json<{ id: string; token: string }>(
+      await send("POST", `/channels/${ids.general}/webhooks`, { name: "hook" }),
+    );
+    const base = `/webhooks/${hook.id}/${hook.token}`;
+    const sent = await json<Message>(await send("POST", `${base}?wait=true`, { content: "a" }));
+    events.length = 0;
+
+    expect((await send("PATCH", `/webhooks/${hook.id}/wrong/messages/${sent.id}`, { content: "b" })).status).toBe(404);
+    expect((await send("DELETE", `${base}/messages/${botMessage().snowflake}`)).status).toBe(404);
+    expect(events).toEqual([]);
+
+    await send("PATCH", `${base}/messages/${sent.id}`, { content: "b" });
+    await send("DELETE", `${base}/messages/${sent.id}`);
+    expect(events.map((event) => event.t)).toEqual(["MESSAGE_UPDATE", "MESSAGE_DELETE"]);
+  });
+
+  it("gates direct message events on the direct message intents", async () => {
+    const dm = await json<{ id: string }>(await send("POST", "/users/@me/channels", { recipient_id: ids.developer }));
+    const { snowflake } = botMessage(dm.id, null);
+    await send("POST", `/channels/${dm.id}/typing`);
+    await send("PUT", `/channels/${dm.id}/messages/${snowflake}/reactions/x/@me`);
+    await send("PUT", `/channels/${dm.id}/messages/pins/${snowflake}`);
+    await send("PUT", `/channels/${dm.id}/pins/${snowflake}`);
+    expect(events.map((event) => [event.t, event.requiredIntents])).toEqual([
+      ["TYPING_START", Intents.DirectMessageTyping],
+      ["MESSAGE_REACTION_ADD", Intents.DirectMessageReactions],
+      ["CHANNEL_PINS_UPDATE", Intents.DirectMessages],
+      ["CHANNEL_PINS_UPDATE", Intents.DirectMessages],
+    ]);
+  });
+
+  it("sends USER_UPDATE only to the user it is about", async () => {
+    await send("PATCH", "/users/@me", { username: "renamed" });
+    expect(events).toMatchObject([{ t: "USER_UPDATE", targetUserId: ids.bot }]);
+  });
+
+  it("accepts animated emoji as discord.js writes them", async () => {
+    const emoji = createEmoji(ds, ids.guild, { name: "spin", animated: true });
+    const { snowflake } = botMessage();
+    const param = encodeURIComponent(`a:spin:${emoji.snowflake}`);
+    const res = await send("PUT", `/channels/${ids.general}/messages/${snowflake}/reactions/${param}/@me`);
+    expect(res.status).toBe(204);
+    expect(events[0].d).toMatchObject({ emoji: { id: emoji.snowflake, name: "spin", animated: true } });
+  });
+});

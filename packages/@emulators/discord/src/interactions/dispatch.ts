@@ -1,9 +1,10 @@
 import type { DiscordStore } from "../store.js";
-import type { DiscordApplication, DiscordInteraction, DiscordPoll } from "../entities.js";
+import type { DiscordApplication, DiscordInteraction } from "../entities.js";
 import type { DiscordEventBus } from "../gateway/dispatcher.js";
 import { Intents } from "../gateway/intents.js";
-import { toAPIMessage, redactMessageContent, isEphemeral, MessageFlags } from "../helpers.js";
+import { attachmentsAfterEdit, toAPIMessage, redactMessageContent, isEphemeral, MessageFlags } from "../helpers.js";
 import { createMessage } from "../factories.js";
+import { mentionColumns, mentionInput, normalizePoll } from "../messageBody.js";
 import { signInteraction } from "./ed25519.js";
 
 /** Interaction response (callback) types. */
@@ -98,6 +99,7 @@ export function applyInteractionResponse(
   store: { getData<V>(k: string): V | undefined; setData<V>(k: string, v: V): void },
   interaction: DiscordInteraction,
   response: InteractionResponse,
+  uploaded: Array<Record<string, unknown>> = [],
 ): ApplyResult {
   const application = ds.applications.findOneBy("snowflake", interaction.application_snowflake);
   const botSnowflake = application?.bot_user_snowflake;
@@ -116,8 +118,9 @@ export function applyInteractionResponse(
       content: typeof data.content === "string" ? data.content : "",
       embeds: (data.embeds as unknown[]) ?? [],
       components: (data.components as unknown[]) ?? [],
-      attachments: (data.attachments as unknown[]) ?? [],
-      poll: (data.poll as DiscordPoll | null | undefined) ?? undefined,
+      attachments: uploaded.length > 0 ? uploaded : ((data.attachments as unknown[]) ?? []),
+      poll: normalizePoll(data.poll),
+      ...mentionInput(data),
       flags,
       type: 20, // CHAT_INPUT_COMMAND reply
     });
@@ -133,6 +136,7 @@ export function applyInteractionResponse(
         d: payload,
         redactedData: redactMessageContent(payload),
         messageAuthorId: botSnowflake,
+        messageMentionIds: message.mention_snowflakes,
       });
     }
     ds.interactions.update(interaction.id, { callback_used: true });
@@ -171,30 +175,39 @@ export function applyInteractionResponse(
     return { message: { snowflake: message.snowflake, flags: message.flags }, isDeferred: true };
   } else if (response.type === InteractionResponseType.UpdateMessage && interaction.message_snowflake) {
     const target = ds.messages.findOneBy("snowflake", interaction.message_snowflake);
+    ds.interactions.update(interaction.id, { callback_used: true });
     if (target) {
+      // The component's message is this interaction's @original.
+      setOriginalResponse(store, interaction.token, target.snowflake);
       const data = response.data ?? {};
       const patch: Record<string, unknown> = { edited_timestamp: new Date().toISOString() };
-      if (typeof data.content === "string") patch.content = data.content;
+      if (typeof data.content === "string") Object.assign(patch, { content: data.content }, mentionColumns(data));
       if (data.components !== undefined) patch.components = data.components;
       if (data.embeds !== undefined) patch.embeds = data.embeds;
+      const attachments = attachmentsAfterEdit(target.attachments, data, uploaded);
+      if (attachments) patch.attachments = attachments;
       ds.messages.update(target.id, patch);
       const updated = ds.messages.findOneBy("snowflake", target.snowflake)!;
-      const payload = toAPIMessage(updated, ds);
-      bus.publish({
-        t: "MESSAGE_UPDATE",
-        guildId: updated.guild_snowflake,
-        requiredIntents: updated.guild_snowflake ? Intents.GuildMessages : Intents.DirectMessages,
-        d: payload,
-        redactedData: redactMessageContent(payload),
-        messageAuthorId: updated.author_snowflake,
-      });
+      if (!isEphemeral(updated.flags)) {
+        const payload = toAPIMessage(updated, ds);
+        bus.publish({
+          t: "MESSAGE_UPDATE",
+          guildId: updated.guild_snowflake,
+          requiredIntents: updated.guild_snowflake ? Intents.GuildMessages : Intents.DirectMessages,
+          d: payload,
+          redactedData: redactMessageContent(payload),
+          messageAuthorId: updated.author_snowflake,
+          messageMentionIds: updated.mention_snowflakes,
+        });
+      }
+      return { message: { snowflake: updated.snowflake, flags: updated.flags } };
     }
-    ds.interactions.update(interaction.id, { callback_used: true });
     return {};
   }
 
   // Deferred update (type 6) — ACK for a component, edits original later, no loading state.
   if (response.type === InteractionResponseType.DeferredMessageUpdate) {
+    if (interaction.message_snowflake) setOriginalResponse(store, interaction.token, interaction.message_snowflake);
     ds.interactions.update(interaction.id, { callback_used: true });
     return { isDeferred: true };
   }

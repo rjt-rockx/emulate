@@ -13,6 +13,7 @@ import {
   toAPIChannel,
   toAPIMember,
   getGuildMember,
+  removeGuildMember,
 } from "../helpers.js";
 import { createChannel } from "../factories.js";
 import { computeGuildPermissions } from "../permissions.js";
@@ -95,7 +96,14 @@ export function usersRoutes(ctx: DiscordRouteContext): void {
     if (body.banner !== undefined) patch.banner = body.banner;
     if (Object.keys(patch).length > 0) ds.users.update(user.id, patch);
     const updated = ds.users.findOneBy("snowflake", user.snowflake) ?? user;
-    bus.publish({ t: "USER_UPDATE", guildId: null, requiredIntents: 0, d: toAPIUser(updated, true) });
+    // Only the user's own session gets this: clients apply it to themselves without checking the id.
+    bus.publish({
+      t: "USER_UPDATE",
+      guildId: null,
+      requiredIntents: 0,
+      targetUserId: updated.snowflake,
+      d: toAPIUser(updated, true),
+    });
     return c.json(toAPIUser(updated, true));
   });
 
@@ -168,27 +176,8 @@ export function usersRoutes(ctx: DiscordRouteContext): void {
     const { auth, ds } = g;
     const user = auth.user!;
     const guildId = c.req.param("guildId");
-    const guild = ds.guilds.findOneBy("snowflake", guildId);
-    if (!guild) return unknownGuild(c);
-    const member = getGuildMember(ds, guildId, user.snowflake);
-    if (member) {
-      ds.members.delete(member.id);
-      ds.guilds.update(guild.id, { member_snowflakes: guild.member_snowflakes.filter((s) => s !== user.snowflake) });
-      bus.publish({
-        t: "GUILD_MEMBER_REMOVE",
-        guildId,
-        requiredIntents: Intents.GuildMembers,
-        d: { guild_id: guildId, user: toAPIUser(user) },
-      });
-      // The leaving user/bot sees the guild become unavailable (targeted: only it leaves).
-      bus.publish({
-        t: "GUILD_DELETE",
-        guildId,
-        requiredIntents: 0,
-        targetUserId: user.snowflake,
-        d: { id: guildId, unavailable: false },
-      });
-    }
+    if (!ds.guilds.findOneBy("snowflake", guildId)) return unknownGuild(c);
+    removeGuildMember(ds, bus, guildId, user.snowflake);
     return new Response(null, { status: 204 });
   });
 

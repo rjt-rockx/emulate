@@ -13,10 +13,10 @@ import {
   auditReason,
   requireBot,
   requireGuild,
+  removeGuildMember,
   requirePermission,
 } from "../helpers.js";
 import { PermissionFlags } from "../permissions.js";
-import { Intents } from "../gateway/intents.js";
 import { toAPIAutoMod } from "./moderation.js";
 import type { DiscordGuild, DiscordGuildMember } from "../entities.js";
 
@@ -124,19 +124,7 @@ export function guildMiscRoutes(ctx: DiscordRouteContext): void {
     const includeRoles = parseIncludeRoles(body.include_roles);
     const targets = prunableMembers(ds, guildId, guild.owner_snowflake, includeRoles, days);
 
-    let remaining = guild.member_snowflakes;
-    for (const member of targets) {
-      const user = ds.users.findOneBy("snowflake", member.user_snowflake);
-      ds.members.delete(member.id);
-      remaining = remaining.filter((s) => s !== member.user_snowflake);
-      bus.publish({
-        t: "GUILD_MEMBER_REMOVE",
-        guildId,
-        requiredIntents: Intents.GuildMembers,
-        d: { guild_id: guildId, user: user ? toAPIUser(user) : { id: member.user_snowflake } },
-      });
-    }
-    ds.guilds.update(guild.id, { member_snowflakes: remaining });
+    for (const member of targets) removeGuildMember(ds, bus, guildId, member.user_snowflake);
 
     const removed = targets.length;
     if (removed > 0) {

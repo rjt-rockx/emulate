@@ -3,6 +3,7 @@ import WebSocket from "ws";
 import { startDiscordTestEmulator, api, botHeaders, json, type RunningDiscordEmulator } from "./helpers.js";
 import { GatewayOpcodes } from "../gateway/opcodes.js";
 import { Intents } from "../gateway/intents.js";
+import { getDiscordRuntime } from "../runtime.js";
 import { getDiscordStore } from "../store.js";
 
 interface GatewayMessage {
@@ -119,6 +120,30 @@ describe("discord gateway resume", () => {
     expect(replayed.s ?? 0).toBeGreaterThan(lastSeq);
     const resumed = await second.q.waitFor("RESUMED");
     expect(resumed.op).toBe(GatewayOpcodes.Dispatch);
+    second.ws.close();
+  });
+
+  it("rejects a resume when more events were missed than it kept", async () => {
+    emu = await startDiscordTestEmulator();
+    const first = await connect(`${emu.gatewayUrl}?v=10&encoding=json`);
+    await first.q.next(); // Hello
+    first.ws.send(
+      JSON.stringify({ op: GatewayOpcodes.Identify, d: { token: "test_bot_token", intents: Intents.Guilds } }),
+    );
+    const sessionId = ((await first.q.waitFor("READY")).d as { session_id: string }).session_id;
+    const seq = (await first.q.waitFor("GUILD_CREATE")).s;
+    first.ws.close();
+    await waitForDisconnect(emu, sessionId);
+
+    const { bus } = getDiscordRuntime(emu.store);
+    for (let i = 0; i <= 1000; i++) bus.publish({ t: "USER_UPDATE", guildId: null, requiredIntents: 0, d: {} });
+
+    const second = await connect(`${emu.gatewayUrl}?v=10&encoding=json`);
+    await second.q.next(); // Hello
+    second.ws.send(
+      JSON.stringify({ op: GatewayOpcodes.Resume, d: { token: "test_bot_token", session_id: sessionId, seq } }),
+    );
+    expect(await second.q.next()).toMatchObject({ op: GatewayOpcodes.InvalidSession, d: false });
     second.ws.close();
   });
 

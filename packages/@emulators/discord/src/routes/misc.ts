@@ -11,6 +11,7 @@ import {
   snowflake,
 } from "../helpers.js";
 import { createMessage } from "../factories.js";
+import { mentionInput } from "../messageBody.js";
 import { Intents } from "../gateway/intents.js";
 
 // A 1x1 transparent PNG, used for the guild widget image.
@@ -32,6 +33,7 @@ export function miscRoutes(ctx: DiscordRouteContext): void {
       guildSnowflake: webhook.guild_snowflake,
       authorSnowflake: webhook.user_snowflake ?? ds.applications.all()[0]?.bot_user_snowflake ?? "",
       content,
+      ...mentionInput({ content }),
       webhookSnowflake: webhook.snowflake,
     });
     const payload = toAPIMessage(message, ds);
@@ -42,6 +44,7 @@ export function miscRoutes(ctx: DiscordRouteContext): void {
       d: payload,
       redactedData: redactMessageContent(payload),
       messageAuthorId: message.author_snowflake,
+      messageMentionIds: message.mention_snowflakes,
     });
     return wait ? payload : null;
   };

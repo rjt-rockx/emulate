@@ -81,6 +81,96 @@ describe("discord gateway fan-out from REST mutations", () => {
     await emu?.close();
   });
 
+  it("tells a bot about its own member without the GUILD_MEMBERS intent, and other bots with it", async () => {
+    emu = await startDiscordTestEmulator();
+    const ds = getDiscordStore(emu.store);
+    const guild = ds.guilds.all()[0].snowflake;
+    const own = await identify(emu, Intents.Guilds);
+    sockets.push(own.ws);
+    const seen: string[] = [];
+    getDiscordRuntime(emu.store).bus.subscribe((event) => {
+      if (event.t === "GUILD_MEMBER_UPDATE") seen.push(String(event.targetUserId));
+    });
+    await fetch(api(`/guilds/${guild}/members/@me`, emu.baseUrl), {
+      method: "PATCH",
+      headers: botHeaders(),
+      body: JSON.stringify({ nick: "me" }),
+    });
+    expect((await own.q.waitFor("GUILD_MEMBER_UPDATE")).d).toMatchObject({ nick: "me" });
+    // Not targeted, so every bot with the intent hears it too.
+    expect(seen).toEqual(["undefined"]);
+
+    const human = ds.users.findOneBy("username", "developer")!.snowflake;
+    await fetch(api(`/guilds/${guild}/members/${human}`, emu.baseUrl), {
+      method: "PATCH",
+      headers: botHeaders(),
+      body: JSON.stringify({ nick: "them" }),
+    });
+    expect(await own.q.expectNo("GUILD_MEMBER_UPDATE")).toBe(true);
+  });
+
+  it("gives the thread's creator its thread member, and nobody else", async () => {
+    emu = await startDiscordTestEmulator({ tokens: [{ token: "dev_token", user: "developer", type: "bot" }] });
+    const channel = getDiscordStore(emu.store).channels.findOneBy("name", "general")!.snowflake;
+    const { ws, q } = await identify(emu, Intents.Guilds);
+    sockets.push(ws);
+    const start = (token: string) =>
+      fetch(api(`/channels/${channel}/threads`, emu.baseUrl), {
+        method: "POST",
+        headers: botHeaders(token),
+        body: JSON.stringify({ name: "t", type: 11 }),
+      });
+    await start("dev_token");
+    expect((await q.waitFor("THREAD_CREATE")).d).not.toHaveProperty("member");
+    await start("test_bot_token");
+    expect((await q.waitFor("THREAD_CREATE")).d).toHaveProperty("member");
+  });
+
+  it("stops sending a guild's events to a bot that was kicked", async () => {
+    emu = await startDiscordTestEmulator();
+    const ds = getDiscordStore(emu.store);
+    const guild = ds.guilds.all()[0].snowflake;
+    const channel = ds.channels.findOneBy("name", "general")!;
+    const { ws, q } = await identify(emu, Intents.Guilds | Intents.GuildMessages);
+    sockets.push(ws);
+    const bot = ds.applications.all()[0].bot_user_snowflake;
+    await fetch(api(`/guilds/${guild}/members/${bot}`, emu.baseUrl), { method: "DELETE", headers: botHeaders() });
+    expect((await q.waitFor("GUILD_DELETE")).d).toEqual({ id: guild, unavailable: false });
+    await fetch(api(`/channels/${channel.snowflake}/typing`, emu.baseUrl), { method: "POST", headers: botHeaders() });
+    await fetch(api(`/channels/${channel.snowflake}/messages`, emu.baseUrl), {
+      method: "POST",
+      headers: botHeaders(),
+      body: JSON.stringify({ content: "x" }),
+    });
+    expect(await q.expectNo("MESSAGE_CREATE")).toBe(true);
+  });
+
+  it("sends direct messages only to the bots in the conversation", async () => {
+    emu = await startDiscordTestEmulator({
+      users: [{ username: "ana" }, { username: "ben" }],
+      tokens: [{ token: "ana", user: "ana" }],
+    });
+    const { ws, q } = await identify(emu, Intents.Guilds | Intents.DirectMessages);
+    sockets.push(ws);
+    const ds = getDiscordStore(emu.store);
+    const post = async (path: string, body: unknown) => {
+      const res = await fetch(api(path, emu.baseUrl), {
+        method: "POST",
+        headers: botHeaders("ana"),
+        body: JSON.stringify(body),
+      });
+      expect(res.ok).toBe(true);
+      return (await res.json()) as { id: string };
+    };
+    const ben = ds.users.findOneBy("username", "ben")!.snowflake;
+    const bot = ds.tokens.findOneBy("token", "test_bot_token")!.user_snowflake;
+    for (const recipient_id of [ben, bot]) {
+      const dm = await post("/users/@me/channels", { recipient_id });
+      await post(`/channels/${dm.id}/messages`, { content: recipient_id === bot ? "hi bot" : "just us" });
+    }
+    expect((await q.waitFor("MESSAGE_CREATE")).d).toMatchObject({ content: "hi bot" });
+  });
+
   it("dispatches MESSAGE_CREATE to a subscribed bot when a message is posted over REST", async () => {
     emu = await startDiscordTestEmulator();
     const { ws, q } = await identify(emu, Intents.Guilds | Intents.GuildMessages | Intents.MessageContent);

@@ -11,6 +11,7 @@ import {
   toAPIMember,
   redactMessageContent,
   isEphemeral,
+  attachmentsAfterEdit,
   parseMessageBody,
   requirePermission,
   recordAudit,
@@ -22,6 +23,14 @@ import {
   snowflakeTimestamp,
 } from "../helpers.js";
 import { createMessage } from "../factories.js";
+import {
+  applyAllowedMentions,
+  normalizePoll,
+  parseMentions,
+  validateAllowedMentions,
+  validatePollRequest,
+  type AllowedMentions,
+} from "../messageBody.js";
 import { Intents } from "../gateway/intents.js";
 import { PermissionFlags } from "../permissions.js";
 import {
@@ -36,113 +45,6 @@ import {
 import type { DiscordMessage } from "../entities.js";
 import type { DiscordStore } from "../store.js";
 import type { APIMessage, APIGuildMember } from "discord-api-types/v10";
-
-const MENTION_RE = /<@!?(\d+)>/g;
-const ROLE_MENTION_RE = /<@&(\d+)>/g;
-
-function parseMentions(content: string): { users: string[]; roles: string[]; everyone: boolean } {
-  const users = new Set<string>();
-  const roles = new Set<string>();
-  let m: RegExpExecArray | null;
-  while ((m = MENTION_RE.exec(content)) !== null) users.add(m[1]);
-  while ((m = ROLE_MENTION_RE.exec(content)) !== null) roles.add(m[1]);
-  return { users: [...users], roles: [...roles], everyone: /@everyone\b|@here\b/.test(content) };
-}
-
-interface AllowedMentions {
-  parse?: string[];
-  users?: string[];
-  roles?: string[];
-  replied_user?: boolean;
-}
-
-/**
- * Validate the `allowed_mentions` object against the documented rules:
- *  - `parse` is mutually exclusive with the matching explicit field ("users"/"roles"). Passing a
- *    falsy/empty explicit value alongside `parse` does NOT trigger an error.
- *  - `users` and `roles` are each capped at 100 ids.
- * Returns an `invalidFormBody` (50035) response when invalid, else null.
- */
-function validateAllowedMentions(
-  c: Parameters<typeof invalidFormBody>[0],
-  allowed: AllowedMentions | undefined,
-): Response | null {
-  if (!allowed) return null;
-  const parse = allowed.parse;
-  if (parse?.includes("users") && Array.isArray(allowed.users) && allowed.users.length > 0) {
-    return invalidFormBody(c, { "allowed_mentions.users": "parse and users are mutually exclusive." });
-  }
-  if (parse?.includes("roles") && Array.isArray(allowed.roles) && allowed.roles.length > 0) {
-    return invalidFormBody(c, { "allowed_mentions.roles": "parse and roles are mutually exclusive." });
-  }
-  if (Array.isArray(allowed.users) && allowed.users.length > 100) {
-    return invalidFormBody(c, { "allowed_mentions.users": "Must be 100 or fewer in length." });
-  }
-  if (Array.isArray(allowed.roles) && allowed.roles.length > 100) {
-    return invalidFormBody(c, { "allowed_mentions.roles": "Must be 100 or fewer in length." });
-  }
-  return null;
-}
-
-/**
- * Apply an `allowed_mentions` allow-list to the mentions parsed from content. When omitted,
- * every mention in the content pings (REST default). When present, only the categories in
- * `parse` ping, plus any ids explicitly whitelisted in `users`/`roles` that actually appear.
- * `repliedAuthor` is the author of the replied-to message; it is added to the user mentions
- * when `replied_user` is true (independent of whether they appear in the content).
- */
-function applyAllowedMentions(
-  parsed: { users: string[]; roles: string[]; everyone: boolean },
-  allowed: AllowedMentions | undefined,
-  repliedAuthor?: string | null,
-): { users: string[]; roles: string[]; everyone: boolean } {
-  let result: { users: string[]; roles: string[]; everyone: boolean };
-  if (!allowed) {
-    result = { users: [...parsed.users], roles: [...parsed.roles], everyone: parsed.everyone };
-  } else {
-    const parse = allowed.parse;
-    const users = (parse?.includes("users") ? parsed.users : (allowed.users ?? [])).filter((id) =>
-      parsed.users.includes(id),
-    );
-    const roles = (parse?.includes("roles") ? parsed.roles : (allowed.roles ?? [])).filter((id) =>
-      parsed.roles.includes(id),
-    );
-    const everyone = (parse?.includes("everyone") ?? false) && parsed.everyone;
-    result = { users, roles, everyone };
-  }
-  // replied_user defaults to false; only when explicitly true do we mention the replied author.
-  if (repliedAuthor && allowed?.replied_user === true && !result.users.includes(repliedAuthor)) {
-    result.users.push(repliedAuthor);
-  }
-  return result;
-}
-
-/** A poll create request, with text-length and answer-count validation (50035). */
-function validatePollRequest(
-  c: Parameters<typeof invalidFormBody>[0],
-  poll: { question?: { text?: string }; answers?: unknown[]; duration?: number },
-): Response | null {
-  const answers = poll.answers ?? [];
-  if (!Array.isArray(answers) || answers.length > 10) {
-    return invalidFormBody(c, { "poll.answers": "Must be 10 or fewer in length." });
-  }
-  const questionText = poll.question?.text ?? "";
-  if (questionText.length > 300) {
-    return invalidFormBody(c, { "poll.question.text": "Must be 300 or fewer in length." });
-  }
-  for (let i = 0; i < answers.length; i++) {
-    const a = answers[i] as { poll_media?: { text?: string } };
-    const text = a.poll_media?.text ?? "";
-    if (text.length > 55) {
-      return invalidFormBody(c, { [`poll.answers.${i}.poll_media.text`]: "Must be 55 or fewer in length." });
-    }
-  }
-  // Duration must be <= 768 hours (32 days).
-  if (typeof poll.duration === "number" && poll.duration > 768) {
-    return invalidFormBody(c, { "poll.duration": "Must be 768 or fewer in length." });
-  }
-  return null;
-}
 
 /**
  * Build the minimal message-snapshot subset for a forwarded message. The doc limits the subset to:
@@ -618,13 +520,7 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     if (poll) {
       const pollError = validatePollRequest(c, body.poll as never);
       if (pollError) return pollError;
-      const durationHours =
-        typeof (body.poll as { duration?: number }).duration === "number"
-          ? (body.poll as { duration: number }).duration
-          : 24; // Poll Create Request defaults duration to 24h.
-      // Discord assigns each answer a 1-indexed answer_id; the create request omits it.
-      const answers = (poll.answers ?? []).map((a, i) => ({ ...a, answer_id: a.answer_id ?? i + 1 }));
-      poll = { ...poll, answers, expiry: new Date(Date.now() + durationHours * 3600_000).toISOString() };
+      poll = normalizePoll(body.poll) ?? undefined;
     }
 
     // enforce_nonce: if a recent message by this author with the same nonce already exists in the
@@ -775,7 +671,7 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     const { ds } = g;
     const message = requireMessage(c, ds, c.req.param("channelId"), c.req.param("messageId"));
     if (message instanceof Response) return message;
-    const body = await readBody<Record<string, unknown>>(c);
+    const { body, attachments: uploaded } = await parseMessageBody(c, baseUrl, message.channel_snowflake);
 
     const allowed = body.allowed_mentions as AllowedMentions | undefined;
     const amError = validateAllowedMentions(c, allowed);
@@ -814,6 +710,8 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
       const settable = body.flags & EDIT_MESSAGE_SETTABLE_FLAGS;
       patch.flags = (message.flags & ~EDIT_MESSAGE_SETTABLE_FLAGS) | settable;
     }
+    const attachments = attachmentsAfterEdit(message.attachments, body, uploaded);
+    if (attachments) patch.attachments = attachments;
     ds.messages.update(message.id, patch);
     const updated = ds.messages.findOneBy("snowflake", message.snowflake)!;
     const payload = toAPIMessage(updated, ds);
@@ -836,6 +734,10 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     const channelId = c.req.param("channelId");
     const message = requireMessage(c, ds, channelId, c.req.param("messageId"));
     if (message instanceof Response) return message;
+    if (message.guild_snowflake && message.author_snowflake !== auth.user?.snowflake) {
+      const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageMessages, { channelId });
+      if (denied) return denied;
+    }
     for (const r of ds.reactions.findBy("message_snowflake", message.snowflake)) ds.reactions.delete(r.id);
     ds.messages.delete(message.id);
     bus.publish({
@@ -861,6 +763,8 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     if (g instanceof Response) return g;
     const { auth, ds } = g;
     const channelId = c.req.param("channelId");
+    const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageMessages, { channelId });
+    if (denied) return denied;
     const body = await readBody<{ messages?: string[] }>(c);
     const messageIds = body.messages ?? [];
     // Bulk delete: must have 2-100 messages.
@@ -900,7 +804,7 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
       t: "MESSAGE_DELETE_BULK",
       guildId: guildSnowflake,
       requiredIntents: Intents.GuildMessages,
-      d: { ids: body.messages ?? [], channel_id: channelId },
+      d: { ids: messageIds, channel_id: channelId, guild_id: guildSnowflake ?? undefined },
     });
     if (guildSnowflake) {
       recordAudit(ds, bus, {
