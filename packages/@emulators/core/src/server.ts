@@ -133,6 +133,11 @@ export function createServer(plugin: ServicePlugin, options: ServerOptions = {})
         if (connection === undefined) refuse(400);
         return connection;
       },
+      take() {
+        if (settled) return undefined;
+        settled = true;
+        return { request, socket, head };
+      },
       refuse,
     };
     try {

@@ -22,6 +22,7 @@ export const PAGE_TITLES: Record<string, string> = {
   expo: "Expo Push",
   webauthn: "WebAuthn",
   shopify: "Shopify Storefront API",
+  discord: "Discord API",
   authentication: "Authentication",
   architecture: "Architecture",
 };

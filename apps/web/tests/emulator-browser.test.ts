@@ -57,6 +57,14 @@ test("unsupported algorithms and cipher APIs fail with a clear message", () => {
   assert.throws(() => shimCrypto.createCipheriv(), /crypto\.createCipheriv is not available in the browser playground/);
 });
 
+test("generateKeyPairSync makes an ed25519 pair that node can sign and verify with", () => {
+  const { publicKey, privateKey } = shimCrypto.generateKeyPairSync("ed25519");
+  const signature = crypto.sign(null, NodeBuffer.from(text), privateKey.export());
+  const key = crypto.createPublicKey({ key: NodeBuffer.from(publicKey.export()), format: "der", type: "spki" });
+  assert.ok(crypto.verify(null, NodeBuffer.from(text), key, signature));
+  assert.throws(() => shimCrypto.generateKeyPairSync("rsa"), /not available in the browser playground/);
+});
+
 test("scryptSync matches node with defaults and with explicit cost", () => {
   assert.equal(
     shimCrypto.scryptSync("password", "salt", 32).toString("hex"),

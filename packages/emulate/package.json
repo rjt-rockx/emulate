@@ -57,6 +57,7 @@
   "dependencies": {
     "commander": "^14",
     "picocolors": "^1.1.1",
+    "ws": "^8.23.4",
     "yaml": "^2"
   },
   "devDependencies": {
@@ -77,6 +78,7 @@
     "@emulators/stripe": "workspace:*",
     "@emulators/clerk": "workspace:*",
     "@emulators/linear": "workspace:*",
+    "@emulators/discord": "workspace:*",
     "@emulators/twilio": "workspace:*",
     "@emulators/webauthn": "workspace:*",
     "rolldown": "1.2.16",

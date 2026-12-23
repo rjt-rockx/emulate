@@ -6,6 +6,7 @@ const browserShims = {
   buffer: "buffer",
   "next/dist/compiled/buffer": "buffer",
   crypto: "crypto",
+  dgram: "dgram",
   "dns/promises": "dns-promises",
   fs: "fs",
   "fs/promises": "fs-promises",
@@ -27,6 +28,7 @@ const resolveAlias = Object.fromEntries(
     ];
   }),
 );
+resolveAlias.ws = { browser: "./lib/emulator-browser/ws.ts" };
 const processPolyfill = { browser: "next/dist/compiled/process" };
 Object.assign(resolveAlias, { process: processPolyfill, "node:process": processPolyfill });
 const playgroundBuild = process.env.VERCEL_GIT_COMMIT_SHA ?? Date.now().toString(36);

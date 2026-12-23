@@ -22,6 +22,8 @@ const shared = {
   define: {
     PKG_VERSION: JSON.stringify(pkg.version),
   },
+  // ws (used by the bundled @emulators/discord gateway) is CommonJS, so its require() calls need a real CJS context.
+  external: ["ws"],
 };
 
 export default defineConfig([

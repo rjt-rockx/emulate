@@ -1,4 +1,5 @@
-/** Node crypto subset for the browser playground, built on @noble/hashes and the Web Crypto API. Load buffer.ts first so base64url works on digests. */
+/** Node crypto subset for the browser playground, built on @noble/hashes, @noble/curves and the Web Crypto API. Load buffer.ts first so base64url works on digests. */
+import { ed25519 } from "@noble/curves/ed25519.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { md5, sha1 } from "@noble/hashes/legacy.js";
 import { scrypt } from "@noble/hashes/scrypt.js";
@@ -101,7 +102,21 @@ export const createDecipheriv = unsupportedFunction("crypto.createDecipheriv");
 export const createPublicKey = unsupportedFunction("crypto.createPublicKey");
 export const createPrivateKey = unsupportedFunction("crypto.createPrivateKey");
 export const generateKeyPair = unsupportedFunction("crypto.generateKeyPair");
-export const generateKeyPairSync = unsupportedFunction("crypto.generateKeyPairSync");
+
+const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+
+/** Ed25519 key pairs only, exported as SPKI DER and PKCS#8 PEM. */
+export function generateKeyPairSync(type: string) {
+  if (type !== "ed25519") throw unsupported(`crypto.generateKeyPairSync(${type})`);
+  const { secretKey, publicKey } = ed25519.keygen();
+  const pkcs8 = Buffer.concat([ED25519_PKCS8_PREFIX, Buffer.from(secretKey)]).toString("base64");
+  return {
+    publicKey: { export: () => Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(publicKey)]) },
+    privateKey: { export: () => `-----BEGIN PRIVATE KEY-----\n${pkcs8}\n-----END PRIVATE KEY-----\n` },
+  };
+}
+
 export const sign = unsupportedFunction("crypto.sign");
 export const verify = unsupportedFunction("crypto.verify");
 export const createSign = unsupportedFunction("crypto.createSign");

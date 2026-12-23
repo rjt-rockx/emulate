@@ -53,6 +53,11 @@ export interface WebSocketUpgrade {
   readonly headers: IncomingHttpHeaders;
   /** Completes the handshake. Returns undefined when the request is not a valid WebSocket upgrade. */
   accept(): WebSocketConnection | undefined;
+  /**
+   * Hands over the raw request for a plugin that completes the handshake itself, such as one whose protocol needs binary
+   * frames. Returns undefined when the upgrade was already accepted or refused.
+   */
+  take(): { request: IncomingMessage; socket: Duplex; head: Buffer } | undefined;
   /** Refuses the upgrade with an HTTP status and an empty body. */
   refuse(status: number): void;
 }

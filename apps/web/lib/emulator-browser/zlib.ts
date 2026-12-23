@@ -70,6 +70,16 @@ export function createGunzip(): never {
   throw new Error("zlib.createGunzip is not available in the browser playground");
 }
 
+export const constants = {};
+
+export function createDeflate(): never {
+  throw new Error("zlib.createDeflate is not available in the browser playground");
+}
+
+export function createZstdCompress(): never {
+  throw new Error("zlib.createZstdCompress is not available in the browser playground");
+}
+
 export function createInflate(): never {
   throw new Error("zlib.createInflate is not available in the browser playground");
 }

@@ -37,6 +37,7 @@ All services listen on IPv4 loopback (`127.0.0.1`) by default. No config file ne
 - **Expo** on `http://localhost:4015`
 - **WebAuthn** on `http://localhost:4016`
 - **Shopify** on `http://localhost:4017`
+- **Discord** on `http://localhost:4018`
 
 Stripe webhooks configured with a secret include a `Stripe-Signature` header signed over the timestamp and raw request body.
 
@@ -272,7 +273,7 @@ afterAll(() => Promise.all([github.close(), vercel.close()]))
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `service` | *(required)* | Service name: `'vercel'`, `'github'`, `'google'`, `'slack'`, `'apple'`, `'microsoft'`, `'okta'`, `'aws'`, `'resend'`, `'stripe'`, `'mongoatlas'`, `'clerk'`, `'linear'`, `'twilio'`, `'ai'`, or `'webauthn'` |
+| `service` | *(required)* | Service name: `'vercel'`, `'github'`, `'google'`, `'slack'`, `'apple'`, `'microsoft'`, `'okta'`, `'aws'`, `'resend'`, `'stripe'`, `'mongoatlas'`, `'clerk'`, `'linear'`, `'twilio'`, `'ai'`, `'webauthn'`, or `'discord'` |
 | `port` | `4000` | Port for the HTTP server |
 | `hostname` | `127.0.0.1` | Listening address for built-in and custom emulators |
 | `seed` | none | Inline seed data (same shape as YAML config) |
@@ -1654,6 +1655,45 @@ Official clients built on `@shopify/graphql-client` (`@shopify/storefront-api-cl
 
 Supports tokenless requests, public tokens (`X-Shopify-Storefront-Access-Token`), and private delegate tokens (`Shopify-Storefront-Private-Token` plus optional `Shopify-Storefront-Buyer-IP`). Default mode accepts tokenless requests and any non-empty token while rejecting known seeded tokens sent in the wrong header (for example, a private token in the public header). Set `shopify.strict_tokens: true`, `shopify.strict_scopes: true`, or `shopify.strict_coverage: true` in seed config for strict validation. With `strict_scopes`, tokenless requests and unknown tokens carry no scopes instead of inheriting every scope. Default seeded tokens are `shptka_emulate_public` and `shptka_emulate_private`.
 
+## Discord API
+
+Stateful Discord emulation: the REST API under `/api/v10` plus a real **Gateway WebSocket** served on the same port, so real bots (discord.js, discord.py, JDA, serenity, discordgo, Eris, discordrb, py-cord, …) log in, reach `READY`, heartbeat, and receive pushed events against a local server instead of Discord. Guild, channel, message, role, member, reaction, emoji, thread, invite, ban, webhook, application command, scheduled event, auto-moderation, sticker, soundboard, poll, monetization, and integration state is held in memory. REST mutations publish Gateway events filtered by intents and guild membership, with `MESSAGE_CONTENT` gating just like real Discord. Entities preserve the Discord invariant that the bot user and its application share one snowflake.
+
+### REST (under `/api/v10`)
+- **Users** - `GET/PATCH /users/@me`, `GET /users/:id`, `GET /users/@me/guilds`, current-user guild member, leave guild, create DM / group DM, connections, application role connection
+- **Guilds** - CRUD; roles, members (roles, nick, search), bans (+ bulk ban), emojis and application emojis, audit log, templates, welcome screen, onboarding, widget, vanity URL, prune, voice regions, join requests, voice states
+- **Channels** - CRUD, permission overwrites, computed member and role permissions, pins, invites, typing indicator, announcement followers, threads (active + public/private/announcement archived), thread members
+- **Messages** - CRUD, bulk delete, crosspost, reactions (add/remove/list/clear), polls (answer voters, expire)
+- **Webhooks** - channel webhook CRUD and execution, GitHub/Slack-compatible variants, edit/delete `@original` and followup messages
+- **Interactions & commands** - interaction callback and followups; application commands (global + guild) with bulk overwrite and command permissions
+- **OAuth2** - `GET /oauth2/authorize`, `POST /api/oauth2/token` (authorization-code + client-credentials), `GET /oauth2/@me`, `GET /oauth2/applications/@me`, userinfo, public keys
+- **Monetization** - entitlements (+ test entitlements, consume), SKUs, subscriptions
+- **Moderation & more** - auto-moderation rules, stage instances, guild scheduled events (+ exceptions), stickers + sticker packs, soundboard sounds, integrations, lobbies, application management, audit log
+
+### Gateway (same port)
+`GET /api/v10/gateway` and `GET /api/v10/gateway/bot` advertise `ws://<host>/`. The socket performs the `HELLO → IDENTIFY → READY → GUILD_CREATE` handshake, heartbeats, intent-filtered dispatch, `RESUME` with a per-session replay buffer, and `REQUEST_GUILD_MEMBERS` (answered with `GUILD_MEMBERS_CHUNK`). Encoding is JSON or ETF; transport compression supports `zlib-stream` and `zstd-stream`, plus per-message (Identify-level) compression. REST writes dispatch the matching events - `READY`, `GUILD_*`, `CHANNEL_*`, `THREAD_*`, `MESSAGE_*`, `MESSAGE_REACTION_*`, `GUILD_MEMBER_*`, `GUILD_ROLE_*`, `GUILD_BAN_*`, `TYPING_START`, `INTERACTION_CREATE`, `VOICE_STATE_UPDATE`, `STAGE_INSTANCE_*`, `AUTO_MODERATION_*`, `GUILD_SCHEDULED_EVENT_*`, and more.
+
+### Interactions (both delivery paths)
+Interactions are delivered over the Gateway (`INTERACTION_CREATE`) and via the **Ed25519-signed HTTP endpoint** (the emulator signs `timestamp + rawBody` and POSTs to the app's configured `interactions_endpoint_url`; the app verifies with the app public key). Buttons, select menus, modals, and autocomplete are routed by `custom_id`.
+
+### Control plane
+Because there is no human clicking buttons, a few non-Discord control endpoints (all requiring `Authorization: Bot <token>`) drive multi-user scenarios in tests:
+- `POST /__emulate/interactions` - simulate a user running a command, clicking a button, or submitting a modal
+- `POST /__emulate/messages` - post a message as an arbitrary user (for testing moderation flows)
+- `POST /__emulate/gateway` - break the bot's gateway connection to test its recovery: `disconnect` (with `resume: false` to force a new session), `hold` the handshake while messages are posted, or `mute` events while heartbeats are still answered
+- `POST /__emulate/voice-state` - set a user's voice state
+- `POST /__emulate/poll-vote` - cast a poll vote as a user
+
+Seed a token for each person (`tokens: [{ token: ana_token, user: ana }]`) to post, edit and react as them over plain REST.
+
+### Hidden channels
+A bot receives channels it cannot view in the obfuscated form Discord uses: the name is `___hidden___`, the flags are `1 << 17`, and the only overwrite denies `VIEW_CHANNEL` to `@everyone`. It gets no messages, reactions, typing or thread events from them, and `GET /guilds/:id/channels` leaves them out. When an overwrite or role change gives the bot access, it receives a full `CHANNEL_UPDATE`. Set up private channels with `PUT /channels/:id/permissions/:overwriteId`. With `enforce_permissions`, REST calls under a channel the caller cannot view also return `403` with code `50001`.
+
+### Rate limiting & inspector
+Responses carry Discord-style `X-RateLimit-*` headers backed by real per-route buckets plus a global budget; an exhausted bucket returns `429` with `Retry-After`. `GET /` serves a tabbed local inspector.
+
+Voice supports the signaling handshake and UDP media plane (IP discovery + opaque RTP relay to other guild participants; audio is not decoded or transcoded). Current limits: a single shard (the `shard` Identify field is validated but never splits guilds), no audio transcoding, and rate-limit windows that are Discord-shaped rather than byte-exact to production.
+
 ## Apple Sign In
 
 Sign in with Apple emulation with authorization code flow, PKCE support, RS256 ID tokens, and OIDC discovery.
@@ -2063,6 +2103,7 @@ packages/
     twilio/         # Twilio Messaging, Verify, Voice, webhooks
     ai/             # OpenAI Responses, Chat Completions, and Anthropic Messages
     webauthn/       # WebAuthn relying party and virtual authenticator
+    discord/        # Discord REST + Gateway WebSocket, interactions, OAuth2
     apple/          # Apple Sign In / OIDC
     microsoft/      # Microsoft Entra ID OAuth 2.0 / OIDC + Teams Graph & Bot Framework
     aws/            # AWS S3, SQS, IAM, STS
@@ -2093,6 +2134,8 @@ Tokens are configured in the seed config and map to users. Pass them as `Authori
 **Twilio**: HTTP Basic auth accepts the seeded Account SID/Auth Token pair or API Key/API Secret pair. Product-host APIs are exposed under local prefixes such as `/messaging/v1` and `/verify/v2`; the 2010 API lives at `/2010-04-01`.
 
 **AI**: OpenAI-compatible clients accept any API key, or none. Keys are never required, stored, or logged. Control routes and the inspector are same-origin only. Data routes refuse browser pages from other websites.
+
+**Discord**: Bots authenticate with `Authorization: Bot <token>`; the Gateway `IDENTIFY` validates the same bot tokens. OAuth bearer tokens use `Authorization: Bearer <token>`, with optional strict scope mode (`discord.strict_scopes: true`). The Discord invariant `application.id === bot_user.id` is preserved. A `test_bot_token` bot token is seeded by default.
 
 **Apple**: OIDC authorization code flow with RS256 ID tokens. On first auth per user/client pair, a `user` JSON blob is included.
 
