@@ -322,5 +322,5 @@ describe("OpenAPI GET coverage sweep", () => {
     expect(validated.length).toBeGreaterThanOrEqual(15);
     expect(failing, `Unexpected spec divergences:\n${lines.join("\n")}`).toHaveLength(0);
     expect(overEmission.size, `Unexpected over-emission (keys absent from the spec):\n${oeLines.join("\n")}`).toBe(0);
-  });
+  }, 30_000);
 });

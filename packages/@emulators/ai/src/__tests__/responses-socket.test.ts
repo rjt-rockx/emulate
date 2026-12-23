@@ -82,6 +82,7 @@ function connected(
     path: "/v1/responses",
     headers: { authorization: "Bearer test", host: "127.0.0.1:4014" },
     accept: () => socket,
+    take: () => undefined,
     refuse: () => undefined,
   };
   return {
@@ -320,6 +321,7 @@ describe("Responses WebSocket", () => {
             accepted = true;
             return undefined;
           },
+          take: () => undefined,
           refuse: (status) => refused.push(status),
         },
         new Store(),
@@ -411,6 +413,7 @@ describe("Responses WebSocket", () => {
         path: "/v1/chat/completions",
         headers: { host: "127.0.0.1:4014" },
         accept: () => undefined,
+        take: () => undefined,
         refuse: (status) => refused.push(status),
       },
       new Store(),
