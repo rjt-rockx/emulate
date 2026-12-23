@@ -675,11 +675,20 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
   app.patch("/api/v:version/channels/:channelId/messages/:messageId", async (c) => {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
-    const { ds } = g;
+    const { auth, ds } = g;
     const channelId = c.req.param("channelId");
     const { body, attachments: uploaded } = await parseMessageBody(c, baseUrl, channelId);
     const message = requireMessage(c, ds, channelId, c.req.param("messageId"));
     if (message instanceof Response) return message;
+    // A webhook's messages are the webhook's own, not its creator's.
+    if (message.webhook_snowflake || message.author_snowflake !== auth.user?.snowflake) {
+      const authorOnly = ["content", "embeds", "components", "attachments", "poll"];
+      if (uploaded.length > 0 || authorOnly.some((field) => field in body)) {
+        return discordError(c, 403, "Cannot edit a message authored by another user", 50005);
+      }
+      const denied = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.ManageMessages, { channelId });
+      if (denied) return denied;
+    }
 
     const allowed = body.allowed_mentions as AllowedMentions | undefined;
     const amError = validateAllowedMentions(c, allowed);

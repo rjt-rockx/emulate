@@ -435,7 +435,7 @@ export function requireChannel(c: Context<AppEnv>, ds: DiscordStore, id: string)
   return ds.channels.findOneBy("snowflake", id) ?? unknownChannel(c);
 }
 
-/** Load a message in a specific channel or return the canonical 10008 Response. */
+/** Load a message in a specific channel or return the canonical 10008 Response. Ephemeral replies exist only for their interaction. */
 export function requireMessage(
   c: Context<AppEnv>,
   ds: DiscordStore,
@@ -443,7 +443,7 @@ export function requireMessage(
   id: string,
 ): DiscordMessage | Response {
   const m = ds.messages.findOneBy("snowflake", id);
-  return m && m.channel_snowflake === channelId ? m : unknownMessage(c);
+  return m && m.channel_snowflake === channelId && !isEphemeral(m.flags) ? m : unknownMessage(c);
 }
 
 // ---------------------------------------------------------------------------

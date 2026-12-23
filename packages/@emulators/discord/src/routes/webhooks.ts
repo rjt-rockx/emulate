@@ -20,6 +20,7 @@ import {
   isEphemeral,
   parseMessageBody,
   MessageFlags,
+  CREATE_MESSAGE_SETTABLE_FLAGS,
 } from "../helpers.js";
 import { createMessage } from "../factories.js";
 import {
@@ -298,8 +299,8 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
     const webhook = ds.webhooks.findOneBy("snowflake", id);
     if (!webhook || webhook.token !== token) return unknownWebhook(c);
 
-    const rawFlags = typeof body.flags === "number" ? body.flags : 0;
-    const isComponentsV2 = (rawFlags & MessageFlags.IsComponentsV2) !== 0;
+    const flags = (typeof body.flags === "number" ? body.flags : 0) & CREATE_MESSAGE_SETTABLE_FLAGS;
+    const isComponentsV2 = (flags & MessageFlags.IsComponentsV2) !== 0;
 
     // Per doc (L256-257): when IS_COMPONENTS_V2 is set, content/embeds/files/poll must not be provided.
     if (isComponentsV2) {
@@ -345,7 +346,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
       poll: normalizePoll(body.poll),
       ...mentionInput(body),
       tts: body.tts === true,
-      flags: rawFlags,
+      flags,
       webhookSnowflake: webhook.snowflake,
       webhookUsername: typeof body.username === "string" ? body.username : (webhook.name ?? null),
       webhookAvatar: typeof body.avatar_url === "string" ? body.avatar_url : webhook.avatar,

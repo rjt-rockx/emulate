@@ -190,6 +190,49 @@ describe("message lifecycle through interactions, webhooks and uploads", () => {
     }
   });
 
+  it("lets a bot change only the flags of someone else's message", async () => {
+    const message = createMessage(ds, { channelSnowflake: ids.general, authorSnowflake: "1", content: "theirs" });
+    const path = `/channels/${ids.general}/messages/${message.snowflake}`;
+    const refused = await send("PATCH", path, { content: "mine" });
+    expect(refused.status).toBe(403);
+    expect(await json(refused)).toMatchObject({ code: 50005 });
+    expect(await json(await send("PATCH", path, { flags: 4 }))).toMatchObject({ content: "theirs", flags: 4 });
+  });
+
+  it("treats a webhook's message as someone else's, even for the bot that made the webhook", async () => {
+    const hook = await json<{ id: string; token: string }>(
+      await send("POST", `/channels/${ids.general}/webhooks`, { name: "hook" }),
+    );
+    const execute = `/webhooks/${hook.id}/${hook.token}`;
+    const message = await json<Message>(await send("POST", `${execute}?wait=true`, { content: "hook" }));
+    const path = `/channels/${ids.general}/messages/${message.id}`;
+    const refused = await send("PATCH", path, { content: "mine" });
+    expect(refused.status).toBe(403);
+    expect(await json(refused)).toMatchObject({ code: 50005 });
+    expect((await send("PATCH", `${execute}/messages/${message.id}`, { content: "new" })).status).toBe(200);
+  });
+
+  it("ignores the ephemeral flag when executing a webhook, so the message stays reachable", async () => {
+    const hook = await json<{ id: string; token: string }>(
+      await send("POST", `/channels/${ids.general}/webhooks`, { name: "hook" }),
+    );
+    const message = await json<Message>(
+      await send("POST", `/webhooks/${hook.id}/${hook.token}?wait=true`, { content: "hook", flags: 64 | 4 }),
+    );
+    expect(message.flags).toBe(4);
+    expect((await send("GET", `/channels/${ids.general}/messages/${message.id}`)).status).toBe(200);
+  });
+
+  it("hides ephemeral replies from the channel's message routes", async () => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 4, data: { content: "x", flags: 64 } });
+    const reply = await json<Message>(await send("GET", `/webhooks/${ids.app}/${t.token}/messages/@original`));
+    for (const method of ["GET", "PATCH", "DELETE"]) {
+      const body = method === "PATCH" ? { content: "y" } : undefined;
+      expect((await send(method, `/channels/${ids.general}/messages/${reply.id}`, body)).status).toBe(404);
+    }
+  });
+
   it("pages forward from the cursor with after", async () => {
     const [first, ...rest] = Array.from({ length: 5 }, () => botMessage().snowflake);
     const page = async (after: string) =>
