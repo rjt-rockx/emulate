@@ -18,7 +18,7 @@ import {
 import { PermissionFlags } from "../permissions.js";
 import { Intents } from "../gateway/intents.js";
 import { toAPIAutoMod } from "./moderation.js";
-import type { DiscordGuildMember } from "../entities.js";
+import type { DiscordGuild, DiscordGuildMember } from "../entities.js";
 
 const VOICE_REGIONS = [
   { id: "us-east", name: "US East", optimal: true, deprecated: false, custom: false },
@@ -65,6 +65,12 @@ function parseIncludeRoles(value: string | string[] | undefined): string[] {
     .filter(Boolean);
 }
 
+/** Pruning needs ADMINISTRATOR in guilds with the PRUNE_REQUIRES_ADMIN feature. */
+const pruneFlag = (guild: DiscordGuild): bigint =>
+  guild.features.includes("PRUNE_REQUIRES_ADMIN")
+    ? PermissionFlags.Administrator
+    : PermissionFlags.ManageGuild | PermissionFlags.KickMembers;
+
 export function guildMiscRoutes(ctx: DiscordRouteContext): void {
   const { app, store, bus } = ctx;
 
@@ -84,10 +90,12 @@ export function guildMiscRoutes(ctx: DiscordRouteContext): void {
   app.get("/api/v:version/guilds/:guildId/prune", (c) => {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
-    const { ds } = g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const guild = requireGuild(c, ds, guildId);
     if (guild instanceof Response) return guild;
+    const denied = requirePermission(c, store, auth.user?.snowflake, pruneFlag(guild), { guildId });
+    if (denied) return denied;
     const includeRoles = parseIncludeRoles(c.req.query("include_roles"));
     const daysRaw = Number(c.req.query("days"));
     const days = Number.isFinite(daysRaw) && daysRaw > 0 ? daysRaw : 7;
@@ -105,6 +113,8 @@ export function guildMiscRoutes(ctx: DiscordRouteContext): void {
     const guildId = c.req.param("guildId");
     const guild = requireGuild(c, ds, guildId);
     if (guild instanceof Response) return guild;
+    const denied = requirePermission(c, store, auth.user?.snowflake, pruneFlag(guild), { guildId });
+    if (denied) return denied;
     const body = (await c.req.json().catch(() => ({}))) as {
       days?: number;
       compute_prune_count?: boolean;

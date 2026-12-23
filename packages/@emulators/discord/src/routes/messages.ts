@@ -24,7 +24,15 @@ import {
 import { createMessage } from "../factories.js";
 import { Intents } from "../gateway/intents.js";
 import { PermissionFlags } from "../permissions.js";
-import { isThreadType, ComponentType, ButtonStyle, isSelectType } from "../constants.js";
+import {
+  ButtonStyle,
+  COLLAPSIBLE_CHILD_TYPES,
+  ComponentType,
+  isSelectType,
+  isThreadType,
+  isV2OnlyType,
+  MenuActionItemStyle,
+} from "../constants.js";
 import type { DiscordMessage } from "../entities.js";
 import type { DiscordStore } from "../store.js";
 import type { APIMessage, APIGuildMember } from "discord-api-types/v10";
@@ -232,6 +240,23 @@ function sanitizeComponentIds(components: unknown[]): unknown[] {
   });
 }
 
+/** Placement rules for collapsibles, overflow menus and modal-only inputs. `parentType` is 0 at the top level. */
+function isAllowedIn(type: number, parentType: number): boolean {
+  if (parentType === ComponentType.Collapsible) return COLLAPSIBLE_CHILD_TYPES.has(type);
+  if (parentType === ComponentType.OverflowMenu) return type === ComponentType.MenuActionItem;
+  switch (type) {
+    case ComponentType.Collapsible:
+      return parentType === 0 || parentType === ComponentType.Container;
+    case ComponentType.OverflowMenu:
+      return parentType === ComponentType.ActionRow || parentType === ComponentType.Section;
+    case ComponentType.MenuActionItem:
+    case ComponentType.ColorPicker:
+      return false;
+    default:
+      return true;
+  }
+}
+
 /**
  * Validate component fields against Discord's documented limits.
  * Returns an invalidFormBody (50035) response if any limit is exceeded, else null.
@@ -253,7 +278,8 @@ function validateComponents(
 
   // Count total components for IS_COMPONENTS_V2 messages (max 40).
   let totalCount = 0;
-  const walk = (comps: unknown[], prefix: string, isActionRow: boolean): Response | null => {
+  const walk = (comps: unknown[], prefix: string, parentType: number): Response | null => {
+    const isActionRow = parentType === ComponentType.ActionRow;
     for (let i = 0; i < comps.length; i++) {
       const comp = comps[i] as Record<string, unknown>;
       totalCount++;
@@ -266,6 +292,13 @@ function validateComponents(
       // C5: Text Input is modal-only and must not appear in a message Action Row.
       if (type === ComponentType.TextInput && isActionRow) {
         return invalidFormBody(c, { [`${path}.type`]: "Text inputs are not allowed in message action rows." });
+      }
+
+      if (!isV2 && isV2OnlyType(type)) {
+        return invalidFormBody(c, { [`${path}.type`]: "This component requires the IS_COMPONENTS_V2 message flag." });
+      }
+      if (!isAllowedIn(type, parentType)) {
+        return invalidFormBody(c, { [`${path}.type`]: "This component cannot be used here." });
       }
 
       // custom_id check: must be 1-100 chars if present.
@@ -317,8 +350,21 @@ function validateComponents(
         }
       }
 
-      // Action Row — validate composition rules (C1).
-      if (type === ComponentType.ActionRow && !isV2) {
+      if (type === ComponentType.MenuActionItem) {
+        const label = typeof comp.label === "string" ? comp.label : "";
+        if (label.length < 1 || label.length > 80) {
+          return invalidFormBody(c, { [`${path}.label`]: "Must be between 1 and 80 in length." });
+        }
+        const isLink = comp.style === MenuActionItemStyle.Link;
+        const [required, forbidden] = isLink ? ["url", "custom_id"] : ["custom_id", "url"];
+        if (!comp[required]) return invalidFormBody(c, { [`${path}.${required}`]: "This field is required." });
+        if (comp[forbidden]) {
+          return invalidFormBody(c, { [`${path}.${forbidden}`]: "Not allowed for this menu action item style." });
+        }
+      }
+
+      // Action Row: validate composition rules (C1).
+      if (type === ComponentType.ActionRow) {
         const children = Array.isArray(comp.components) ? (comp.components as unknown[]) : [];
         // Count buttons vs. selects in this row.
         let buttonCount = 0;
@@ -328,7 +374,7 @@ function validateComponents(
             typeof (child as Record<string, unknown>).type === "number"
               ? ((child as Record<string, unknown>).type as number)
               : 0;
-          if (childType === ComponentType.Button) buttonCount++;
+          if (childType === ComponentType.Button || childType === ComponentType.OverflowMenu) buttonCount++;
           if (isSelectType(childType)) selectCount++;
         }
         // At most 5 buttons per row.
@@ -382,15 +428,43 @@ function validateComponents(
           }
         }
       }
-      // Recurse into nested components (children of an Action Row are flagged as isActionRow=true).
+      // Collapsible items and overflow menu groups hold components but are not components themselves.
+      const groupKey =
+        type === ComponentType.Collapsible ? "items" : type === ComponentType.OverflowMenu ? "groups" : undefined;
+      if (groupKey) {
+        const groups = Array.isArray(comp[groupKey]) ? (comp[groupKey] as Record<string, unknown>[]) : [];
+        const max = groupKey === "items" ? 10 : 8;
+        if (groups.length < 1 || groups.length > max) {
+          return invalidFormBody(c, { [`${path}.${groupKey}`]: `Must be between 1 and ${max} in length.` });
+        }
+        let itemCount = 0;
+        for (const [j, group] of groups.entries()) {
+          const groupPath = `${path}.${groupKey}.${j}`;
+          if (groupKey === "items" && (typeof group.label !== "string" || !group.label || group.label.length > 100)) {
+            return invalidFormBody(c, { [`${groupPath}.label`]: "Must be between 1 and 100 in length." });
+          }
+          const children = Array.isArray(group.components) ? group.components : [];
+          itemCount += children.length;
+          if (children.length < 1 || (groupKey === "groups" && itemCount > 8)) {
+            const limit = groupKey === "groups" ? "Must be between 1 and 8 in length." : "Must be 1 or more in length.";
+            return invalidFormBody(c, { [`${groupPath}.components`]: limit });
+          }
+          const nested = walk(children, `${groupPath}.components`, type);
+          if (nested) return nested;
+        }
+      }
+      if (type === ComponentType.Section && comp.accessory) {
+        const nested = walk([comp.accessory], `${path}.accessory`, type);
+        if (nested) return nested;
+      }
       if (Array.isArray(comp.components)) {
-        const nested = walk(comp.components as unknown[], `${path}.components`, type === ComponentType.ActionRow);
+        const nested = walk(comp.components as unknown[], `${path}.components`, type);
         if (nested) return nested;
       }
     }
     return null;
   };
-  return walk(components, pathPrefix, false);
+  return walk(components, pathPrefix, 0);
 }
 
 export function messagesRoutes(ctx: DiscordRouteContext): void {
@@ -479,7 +553,8 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     const channelId = c.req.param("channelId");
     const channel = requireChannel(c, ds, channelId);
     if (channel instanceof Response) return channel;
-    const denied = requirePermission(c, store, auth.user!.snowflake, PermissionFlags.SendMessages, { channelId });
+    const sendFlag = isThreadType(channel.type) ? PermissionFlags.SendMessagesInThreads : PermissionFlags.SendMessages;
+    const denied = requirePermission(c, store, auth.user!.snowflake, sendFlag, { channelId });
     if (denied) return denied;
     // Accept JSON or multipart/form-data (file uploads -> synthesized attachment objects).
     const { body, attachments: uploaded } = await parseMessageBody(c, baseUrl, channelId);

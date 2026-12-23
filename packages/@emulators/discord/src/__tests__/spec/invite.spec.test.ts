@@ -410,51 +410,61 @@ describe("channel/guild — list invites", () => {
   });
 });
 
-// Invite target-users endpoints (Social SDK) — live in misc.ts
+// Invite target-users endpoints: who may see and accept an invite
 
-describe("invite.mdx — target-users endpoints", () => {
-  it("GET /invites/{code}/target-users requires authorization (401) and returns a body when authorized", async () => {
-    const { app } = createDiscordTestApp();
-    const noAuth = await app.request(api("/invites/abc/target-users"));
-    expect(noAuth.status).toBe(401);
-    const ok = await app.request(api("/invites/abc/target-users"), { headers: botHeaders() });
-    expect(ok.status).toBe(200);
+describe("invite.mdx: target users", () => {
+  const [ana, ben, cleo] = ["100000000000000001", "100000000000000002", "100000000000000003"];
+
+  async function setup() {
+    const { app, store } = createDiscordTestApp();
+    const invite = await createInvite(app, ids(store).textChannel, { target_user_ids: [ana] });
+    const path = `/invites/${invite.code}/target-users`;
+    const send = (method: string, suffix = "", body?: unknown) =>
+      app.request(api(path + suffix), { method, headers: botHeaders(), body: body ? JSON.stringify(body) : undefined });
+    const upload = (csv: string) => {
+      const form = new FormData();
+      form.set("target_users_file", new File([csv], "users.csv", { type: "text/csv" }));
+      const { Authorization } = botHeaders();
+      return app.request(api(path), { method: "PUT", headers: { Authorization }, body: form });
+    };
+    const targets = async () => (await (await send("GET")).text()).trim().split("\n");
+    return { app, path, send, upload, targets };
+  }
+
+  it("lists them as a CSV, starting with the invite's target_user_ids", async () => {
+    const { app, path, send, targets } = await setup();
+    expect((await app.request(api(path))).status).toBe(401);
+    expect((await send("GET")).headers.get("content-type")).toContain("text/csv");
+    expect(await targets()).toEqual(["user_id", ana]);
+    expect((await app.request(api("/invites/nope/target-users"), { headers: botHeaders() })).status).toBe(404);
   });
 
-  it("PUT /invites/{code}/target-users echoes the provided user ids", async () => {
-    const { app } = createDiscordTestApp();
-    const res = await app.request(api("/invites/abc/target-users"), {
-      method: "PUT",
-      headers: botHeaders(),
-      body: JSON.stringify({ target_user_ids: ["1", "2"] }),
+  it("adds and removes one or many", async () => {
+    const { send, targets } = await setup();
+    expect((await send("PUT", `/${ben}`)).status).toBe(204);
+    expect((await send("DELETE", `/${ana}`)).status).toBe(204);
+    expect(await targets()).toEqual(["user_id", ben]);
+    expect((await send("POST", "/bulk-add", { user_ids: [ana, ben, cleo] })).status).toBe(204);
+    expect((await send("POST", "/bulk-delete", { user_ids: [ben] })).status).toBe(204);
+    expect(await targets()).toEqual(["user_id", ana, cleo]);
+    expect(await json(await send("POST", "/bulk-add", { user_ids: [] }))).toMatchObject({ code: 50035 });
+  });
+
+  it("replaces them from an uploaded CSV and reports the finished job", async () => {
+    const { send, upload, targets } = await setup();
+    const bad = await upload("user_id\nnope\n");
+    expect(bad.status).toBe(400);
+    expect(await json(bad)).toEqual({
+      target_users_file: ["Line 2: invalid user ID - must be a valid Discord snowflake"],
     });
-    expect(res.status).toBe(200);
-    const body = await json<{ target_users: string[] }>(res);
-    expect(body.target_users).toEqual(["1", "2"]);
-  });
-
-  it("GET /invites/{code}/target-users/job-status returns a status payload", async () => {
-    const { app } = createDiscordTestApp();
-    const res = await app.request(api("/invites/abc/target-users/job-status"), { headers: botHeaders() });
-    expect(res.status).toBe(200);
-    expect("status" in (await json(res))).toBe(true);
-  });
-
-  it("GET /invites/{code}/target-users/job-status: status is an integer enum 0-3 with all documented fields", async () => {
-    // Doc (invite.mdx:227-246): status is an integer (0=NOT_STARTED,1=IN_PROGRESS,2=COMPLETED,3=ERROR).
-    // The response must also carry total_users, processed_users, created_at, completed_at, error_message.
-    const { app } = createDiscordTestApp();
-    const res = await app.request(api("/invites/abc/target-users/job-status"), { headers: botHeaders() });
-    expect(res.status).toBe(200);
-    const body = await json(res);
-    expect(typeof body.status).toBe("number");
-    expect(body.status).toBeGreaterThanOrEqual(0);
-    expect(body.status).toBeLessThanOrEqual(3);
-    expect("total_users" in body).toBe(true);
-    expect("processed_users" in body).toBe(true);
-    expect("created_at" in body).toBe(true);
-    expect("completed_at" in body).toBe(true);
-    expect("error_message" in body).toBe(true);
+    expect((await upload(`user_id\n${ben}\n${cleo}\n`)).status).toBe(204);
+    expect(await targets()).toEqual(["user_id", ben, cleo]);
+    expect(await json(await send("GET", "/job-status"))).toMatchObject({
+      status: 2,
+      total_users: 2,
+      processed_users: 2,
+      error_message: null,
+    });
   });
 });
 

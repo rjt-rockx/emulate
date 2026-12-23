@@ -2,9 +2,22 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { deflateSync } from "node:zlib";
 import { WebSocketServer, type WebSocket, type RawData } from "ws";
+import type { APIChannel } from "discord-api-types/v10";
 import { type Store } from "@emulators/core";
+import { isThreadType } from "../constants.js";
+import type { DiscordChannel } from "../entities.js";
+import { canViewChannel } from "../permissions.js";
 import { getDiscordStore } from "../store.js";
-import { snowflake, toAPIUser, toAPIGuild, toAPIMember, toAPIVoiceState, gatewayUrlFromBaseUrl } from "../helpers.js";
+import {
+  snowflake,
+  toAPIChannel,
+  toAPIUser,
+  toAPIGuild,
+  toAPIMember,
+  toAPIVoiceState,
+  toObfuscatedChannel,
+  gatewayUrlFromBaseUrl,
+} from "../helpers.js";
 import { GatewayOpcodes, GatewayCloseCodes, HEARTBEAT_INTERVAL, type GatewayPayload } from "./opcodes.js";
 import { Intents, ALL_INTENTS, hasIntent, intentsAllow, disallowedPrivilegedIntents } from "./intents.js";
 import { type DiscordEventBus, type GatewayEvent } from "./dispatcher.js";
@@ -18,6 +31,11 @@ const API_VERSION = 10;
 const MAX_BUFFER = 1000;
 /** How long a disconnected session stays resumable. */
 const RESUME_TIMEOUT_MS = 120_000;
+/** Events that only reach a bot that can view the channel they happened in. */
+const VIEW_GATED = /^(MESSAGE_|THREAD_|TYPING_START$|CHANNEL_PINS_UPDATE$)/;
+/** Events after which a bot may see channels it could not see before, or stop seeing them. */
+const CHANGES_VISIBILITY =
+  /^(CHANNEL_(CREATE|UPDATE|DELETE)|GUILD_(CREATE|UPDATE|MEMBER_UPDATE|ROLE_UPDATE|ROLE_DELETE)|VOICE_STATE_UPDATE)$/;
 
 /**
  * The recipient fields the fan-out filter reads and mutates. Both live `GatewaySession`s
@@ -28,6 +46,19 @@ interface FanOutRecipient {
   botUserSnowflake: string | null;
   applicationSnowflake: string | null;
   guildIds: Set<string>;
+  hiddenChannelIds: Set<string>;
+}
+
+/** What a test asks of one bot's gateway connections. Anything left out is unchanged. */
+export interface GatewayControl {
+  /** Close the bot's connections. The client reconnects as it would after a network drop. */
+  disconnect?: boolean;
+  /** With `disconnect`: false makes the next RESUME fail, so the client has to start a new session. */
+  resume?: boolean;
+  /** Leave the bot's IDENTIFY and RESUME unanswered until set back to false. */
+  hold?: boolean;
+  /** Stop (or restart) sending events on the current connections while still answering heartbeats. */
+  mute?: boolean;
 }
 
 /**
@@ -41,6 +72,8 @@ export class GatewayServer {
   private readonly sessions = new Set<GatewaySession>();
   /** Disconnected-but-resumable sessions, keyed by Discord session id. */
   private readonly resumable = new Map<string, ResumableState>();
+  /** Bots whose handshakes are held by a test, with the ones waiting to go through. */
+  private readonly held = new Map<string, Array<() => void>>();
   private readonly unsubscribe: () => void;
 
   constructor(
@@ -126,6 +159,7 @@ export class GatewayServer {
       botUserSnowflake: null,
       applicationSnowflake: null,
       guildIds: new Set(),
+      hiddenChannelIds: new Set(),
       seq: 0,
       buffer: [],
       encoding,
@@ -223,14 +257,14 @@ export class GatewayServer {
 
     switch (payload.op) {
       case GatewayOpcodes.Identify:
-        this.handleIdentify(session, payload.d);
+        this.whenReleased(session, payload.d, () => this.handleIdentify(session, payload.d));
         break;
       case GatewayOpcodes.Heartbeat:
         if (session.identified) this.armZombieTimer(session); // a live heartbeat clears the zombie countdown
         this.send(session, { op: GatewayOpcodes.HeartbeatAck });
         break;
       case GatewayOpcodes.Resume:
-        this.handleResume(session, payload.d);
+        this.whenReleased(session, payload.d, () => this.handleResume(session, payload.d));
         break;
       case GatewayOpcodes.RequestGuildMembers:
         this.handleRequestGuildMembers(session, payload.d);
@@ -354,7 +388,9 @@ export class GatewayServer {
     // One GUILD_CREATE per guild the bot is in.
     for (const guildId of guildIds) {
       const guild = ds.guilds.findOneBy("snowflake", guildId);
-      if (guild) this.dispatch(session, "GUILD_CREATE", toAPIGuild(guild, ds, { full: true }));
+      if (!guild) continue;
+      this.dispatch(session, "GUILD_CREATE", toAPIGuild(guild, ds, { full: true, viewer: botUser.snowflake }));
+      this.syncHiddenChannels(session, guildId);
     }
 
     this.armZombieTimer(session);
@@ -418,6 +454,7 @@ export class GatewayServer {
     session.botUserSnowflake = state.botUserSnowflake;
     session.applicationSnowflake = state.applicationSnowflake;
     session.guildIds = state.guildIds;
+    session.hiddenChannelIds = state.hiddenChannelIds;
     session.seq = state.seq;
     session.buffer = state.buffer;
 
@@ -517,20 +554,64 @@ export class GatewayServer {
     this.dispatch(session, "VOICE_SERVER_UPDATE", { token: `voice_${snowflake()}`, guild_id: guildId, endpoint });
   }
 
+  // Test control
+
+  control(botUserSnowflake: string, control: GatewayControl): { connected: number; waiting: number } {
+    if (control.hold && !this.held.has(botUserSnowflake)) this.held.set(botUserSnowflake, []);
+    const isBot = (r: FanOutRecipient) => r.botUserSnowflake === botUserSnowflake;
+    if (control.mute !== undefined) {
+      for (const session of this.sessions) if (isBot(session)) session.muted = control.mute;
+    }
+    if (control.disconnect) {
+      for (const session of [...this.sessions].filter(isBot)) {
+        this.removeSession(session, true);
+        session.ws.close(GatewayCloseCodes.UnknownError, "Disconnected by test");
+      }
+      if (control.resume === false) {
+        for (const state of [...this.resumable.values()].filter(isBot)) {
+          clearTimeout(state.timer);
+          this.resumable.delete(state.sessionId);
+        }
+      }
+    }
+    if (control.hold === false) {
+      const waiting = this.held.get(botUserSnowflake) ?? [];
+      this.held.delete(botUserSnowflake);
+      for (const proceed of waiting) proceed();
+    }
+    return {
+      connected: [...this.sessions].filter(isBot).length,
+      waiting: this.held.get(botUserSnowflake)?.length ?? 0,
+    };
+  }
+
+  /** Run a handshake now, or once a test releases the bot it belongs to. */
+  private whenReleased(session: GatewaySession, data: unknown, proceed: () => void): void {
+    const token = String((data as { token?: unknown } | null)?.token ?? "").replace(/^Bot\s+/i, "");
+    const bot = getDiscordStore(this.store).tokens.findOneBy("token", token.trim())?.user_snowflake;
+    const waiting = bot ? this.held.get(bot) : undefined;
+    if (!waiting) return proceed();
+    waiting.push(proceed);
+    session.ws.once("close", () => {
+      const index = waiting.indexOf(proceed);
+      if (index >= 0) waiting.splice(index, 1);
+    });
+  }
+
   // Dispatch / fan-out
 
   private fanOut(event: GatewayEvent): void {
     for (const session of this.sessions) {
       if (!session.identified) continue;
-      this.routeToRecipient(session, event, (payload) => this.dispatch(session, event.t, payload));
+      this.routeToRecipient(session, event, (t, payload) => this.dispatch(session, t, payload));
     }
 
     // Buffer matching events for disconnected-but-resumable sessions so a RESUME can replay
     // what arrived during the gap, exactly as the real Gateway does.
     for (const state of this.resumable.values()) {
-      this.routeToRecipient(state, event, (payload) => {
+      this.routeToRecipient(state, event, (t, payload) => {
         state.seq += 1;
-        state.buffer.push({ seq: state.seq, t: event.t, d: payload });
+        state.buffer.push({ seq: state.seq, t, d: payload });
         if (state.buffer.length > MAX_BUFFER) state.buffer.shift();
       });
     }
@@ -542,7 +623,32 @@ export class GatewayServer {
    * intent, and content-redaction logic here keeps the live-session and resumable-buffer
    * paths from drifting apart.
    */
-  private routeToRecipient(r: FanOutRecipient, event: GatewayEvent, deliver: (payload: unknown) => void): void {
+  private routeToRecipient(
+    r: FanOutRecipient,
+    event: GatewayEvent,
+    deliver: (t: string, payload: unknown) => void,
+  ): void {
+    this.routeEvent(r, event, (payload) => deliver(event.t, payload));
+    if (!event.guildId || !r.guildIds.has(event.guildId) || !CHANGES_VISIBILITY.test(event.t)) return;
+    const revealed = this.syncHiddenChannels(r, event.guildId);
+    if (!intentsAllow(r.intents, Intents.Guilds)) return;
+    const ds = getDiscordStore(this.store);
+    for (const channel of revealed) deliver("CHANNEL_UPDATE", toAPIChannel(channel, ds));
+  }
+
+  /** Bring a bot's hidden channels in line with its permissions; returns the ones it can now view. */
+  private syncHiddenChannels(r: FanOutRecipient, guildId: string): DiscordChannel[] {
+    const ds = getDiscordStore(this.store);
+    const revealed: DiscordChannel[] = [];
+    for (const channel of ds.channels.findBy("guild_snowflake", guildId)) {
+      if (isThreadType(channel.type)) continue;
+      if (!canViewChannel(ds, r.botUserSnowflake ?? "", channel)) r.hiddenChannelIds.add(channel.snowflake);
+      else if (r.hiddenChannelIds.delete(channel.snowflake)) revealed.push(channel);
+    }
+    return revealed;
+  }
+
+  private routeEvent(r: FanOutRecipient, event: GatewayEvent, deliver: (payload: unknown) => void): void {
     if (event.applicationId && r.applicationSnowflake !== event.applicationId) return;
 
     // Membership transition targeted at one bot, bypassing the guild-membership filter:
@@ -558,9 +664,36 @@ export class GatewayServer {
 
     if (!intentsAllow(r.intents, event.requiredIntents)) return;
     if (event.guildId != null && !r.guildIds.has(event.guildId)) return;
+    if (event.guildId && /^CHANNEL_(CREATE|UPDATE|DELETE)$/.test(event.t)) {
+      deliver(this.channelFor(r, event.t, event.d as APIChannel));
+      return;
+    }
+    if (event.guildId && VIEW_GATED.test(event.t) && !this.canViewEvent(r, event)) return;
     deliver(this.dataFor(r.intents, r.botUserSnowflake, event));
     // A whole-guild delete (broadcast, untargeted) drops it from every recipient's set.
     if (event.t === "GUILD_DELETE" && event.guildId) r.guildIds.delete(event.guildId);
+  }
+
+  /** A guild channel as this bot sees it: in full, or obfuscated when it cannot view the channel. */
+  private channelFor(r: FanOutRecipient, t: string, channel: APIChannel): APIChannel {
+    const ds = getDiscordStore(this.store);
+    const stored = ds.channels.findOneBy("snowflake", channel.id);
+    const hidden = stored ? !canViewChannel(ds, r.botUserSnowflake ?? "", stored) : r.hiddenChannelIds.has(channel.id); // already deleted
+    if (hidden && t !== "CHANNEL_DELETE") r.hiddenChannelIds.add(channel.id);
+    else r.hiddenChannelIds.delete(channel.id);
+    return hidden ? toObfuscatedChannel(channel) : channel;
+  }
+
+  private canViewEvent(r: FanOutRecipient, event: GatewayEvent): boolean {
+    const d = event.d as { id?: string; channel_id?: string; parent_id?: string; removed_member_ids?: string[] };
+    const bot = r.botUserSnowflake ?? "";
+    // Being removed from a private thread hides it, but the bot is still told about the removal.
+    if (d.removed_member_ids?.includes(bot)) return true;
+    const ds = getDiscordStore(this.store);
+    const channel =
+      ds.channels.findOneBy("snowflake", d.channel_id ?? d.id ?? "") ??
+      ds.channels.findOneBy("snowflake", d.parent_id ?? "");
+    return !channel || canViewChannel(ds, bot, channel);
   }
 
   /**
@@ -598,7 +731,7 @@ export class GatewayServer {
     session.seq += 1;
     session.buffer.push({ seq: session.seq, t, d });
     if (session.buffer.length > MAX_BUFFER) session.buffer.shift();
-    this.send(session, { op: GatewayOpcodes.Dispatch, s: session.seq, t, d });
+    if (!session.muted) this.send(session, { op: GatewayOpcodes.Dispatch, s: session.seq, t, d });
   }
 
   private send(session: GatewaySession, payload: GatewayPayload): void {
@@ -649,6 +782,7 @@ export class GatewayServer {
         botUserSnowflake: session.botUserSnowflake,
         applicationSnowflake: session.applicationSnowflake,
         guildIds: session.guildIds,
+        hiddenChannelIds: session.hiddenChannelIds,
         seq: session.seq,
         buffer: session.buffer,
         timer,
@@ -660,6 +794,7 @@ export class GatewayServer {
 
   async close(): Promise<void> {
     this.unsubscribe();
+    this.held.clear();
     for (const session of this.sessions) {
       try {
         session.ws.terminate();

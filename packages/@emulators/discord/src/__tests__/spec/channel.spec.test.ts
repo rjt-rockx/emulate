@@ -9,6 +9,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { createDiscordTestApp, api, botHeaders, json } from "../helpers.js";
+import { PermissionFlags } from "../../permissions.js";
 import { getDiscordStore } from "../../store.js";
 import { createChannel, createMessage, createUser, createToken, addGuildMember } from "../../factories.js";
 
@@ -1089,7 +1090,12 @@ describe("channel.mdx — P-1 Permission enforcement (enforce_permissions=true)"
       const ch = ds.channels.findOneBy("snowflake", chId);
       if (ch) {
         const overwrites = ch.permission_overwrites.filter((o) => !(o.type === 1 && o.id === nopermsUser.snowflake));
-        overwrites.push({ id: nopermsUser.snowflake, type: 1, allow: "0", deny: String((1n << 53n) - 1n) });
+        overwrites.push({
+          id: nopermsUser.snowflake,
+          type: 1,
+          allow: "0",
+          deny: String(((1n << 53n) - 1n) & ~PermissionFlags.ViewChannel),
+        });
         ds.channels.update(ch.id, { permission_overwrites: overwrites });
       }
     }
@@ -1208,7 +1214,12 @@ describe("channel.mdx — C-8 Set Voice Channel Status permission enforcement", 
     const voiceCh = ds.channels.findOneBy("snowflake", voiceId);
     if (voiceCh) {
       const ows = voiceCh.permission_overwrites.filter((o) => !(o.type === 1 && o.id === nopermsUser.snowflake));
-      ows.push({ id: nopermsUser.snowflake, type: 1, allow: "0", deny: String((1n << 53n) - 1n) });
+      ows.push({
+        id: nopermsUser.snowflake,
+        type: 1,
+        allow: "0",
+        deny: String(((1n << 53n) - 1n) & ~PermissionFlags.ViewChannel),
+      });
       ds.channels.update(voiceCh.id, { permission_overwrites: ows });
     }
     const tok = createToken(ds, { token: "noperms_vc_token", type: "bot", userSnowflake: nopermsUser.snowflake });

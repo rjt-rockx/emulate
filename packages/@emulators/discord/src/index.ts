@@ -7,9 +7,8 @@ import {
   type TokenMap,
   type ServicePlugin,
 } from "@emulators/core";
-import { getDiscordRuntime, clearDiscordRuntime } from "./runtime.js";
+import { getDiscordRuntime, getGateway, clearDiscordRuntime } from "./runtime.js";
 import { getRateLimiter } from "./rateLimiter.js";
-import { GatewayServer } from "./gateway/server.js";
 import { discordError } from "./helpers.js";
 import { type DiscordRouteContext } from "./context.js";
 import { seedDefaults } from "./seed.js";
@@ -142,10 +141,7 @@ export const discordPlugin: ServicePlugin = {
 
   upgrade(upgrade, store, baseUrl): void {
     const raw = upgrade.take();
-    if (!raw) return;
-    const runtime = getDiscordRuntime(store);
-    runtime.gateway ??= new GatewayServer(store, baseUrl, runtime.bus);
-    runtime.gateway.handleUpgrade(raw.request, raw.socket, raw.head);
+    if (raw) getGateway(store, baseUrl).handleUpgrade(raw.request, raw.socket, raw.head);
   },
 
   async close(store): Promise<void> {

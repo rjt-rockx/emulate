@@ -541,3 +541,51 @@ describe("components.mdx — v2 component types stored and echoed", () => {
     expect(msg.components[0]!.type).toBe(14);
   });
 });
+
+describe("components: Collapsible, Overflow Menu and Color Picker", () => {
+  const text = { type: 10, content: "hi" };
+  const fold = (components: unknown[]) => ({ type: 24, items: [{ label: "More", components }] });
+  const menu = (...items: unknown[]) => ({ type: 25, groups: [{ label: "Actions", components: items }] });
+  const item = (extra: object = {}) => ({ type: 26, label: "Edit", custom_id: "edit", ...extra });
+  const row = (...components: unknown[]) => ({ type: 1, components });
+  const button = { type: 2, style: 1, label: "Go", custom_id: "go" };
+  const select = { type: 3, custom_id: "pick", options: [{ label: "A", value: "a" }] };
+
+  const post = async (component: unknown, flags = 32768) => {
+    const { app, store } = createDiscordTestApp();
+    return sendMessage(app, ids(store).channel, { flags, components: [component] });
+  };
+
+  it.each([
+    ["a collapsible at the top level", fold([text, row(button)])],
+    ["a collapsible in a container", { type: 17, components: [fold([text])] }],
+    ["an overflow menu beside a button", row(button, menu(item(), item({ custom_id: "delete", style: 2 })))],
+    ["an overflow menu as a section accessory", { type: 9, components: [text], accessory: menu(item()) }],
+    ["a link menu item", row(menu({ type: 26, label: "Docs", style: 3, url: "https://example.com" }))],
+  ])("accepts and echoes %s", async (_name, component) => {
+    const res = await post(component);
+    expect(res.status).toBe(200);
+    expect((await json<{ components: unknown[] }>(res)).components).toMatchObject([component]);
+  });
+
+  it.each([
+    ["a collapsible inside a collapsible", fold([fold([text])])],
+    ["a collapsible item without a label", { type: 24, items: [{ components: [text] }] }],
+    ["an empty collapsible", { type: 24, items: [] }],
+    ["an overflow menu at the top level", menu(item())],
+    ["an overflow menu beside a select", row(select, menu(item()))],
+    ["more than eight menu items", row(menu(...Array.from({ length: 9 }, (_, i) => item({ custom_id: `i${i}` }))))],
+    ["a link menu item with a custom_id", row(menu(item({ style: 3, url: "https://example.com" })))],
+    ["a menu item reusing a button's custom_id", row(button, menu(item({ custom_id: "go" })))],
+    ["a color picker in a message", { type: 28, custom_id: "color" }],
+  ])("rejects %s", async (_name, component) => {
+    const res = await post(component);
+    expect(res.status).toBe(400);
+    expect(await json(res)).toMatchObject({ code: 50035 });
+  });
+
+  it("rejects them without the IS_COMPONENTS_V2 flag", async () => {
+    expect((await post(fold([text]), 0)).status).toBe(400);
+    expect((await post(row(menu(item())), 0)).status).toBe(400);
+  });
+});

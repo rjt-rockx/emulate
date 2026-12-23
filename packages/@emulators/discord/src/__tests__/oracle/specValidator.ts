@@ -21,6 +21,7 @@ const spec: OpenAPISpec = JSON.parse(readFileSync(new URL("./openapi.json", impo
 
 const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: true, allowUnionTypes: true });
 addFormats(ajv);
+ajv.addFormat("snowflake", /^(0|[1-9][0-9]*)$/);
 // Register the whole document so every `#/components/...` $ref resolves against one base URI.
 ajv.addSchema(spec, SPEC_ID);
 

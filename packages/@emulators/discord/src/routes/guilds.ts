@@ -237,7 +237,7 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
       icon: (body.icon as string | null | undefined) ?? null,
       description: (body.description as string | null | undefined) ?? null,
     });
-    const fullGuild = toAPIGuild(guild, ds, { full: true });
+    const fullGuild = toAPIGuild(guild, ds, { full: true, viewer: ownerSnowflake });
     // The creating bot is now in the guild: deliver GUILD_CREATE to its live session.
     if (auth.user) {
       bus.publish({
@@ -703,7 +703,7 @@ export function guildsRoutes(ctx: DiscordRouteContext): void {
         guildId,
         requiredIntents: 0,
         targetUserId: user.snowflake,
-        d: toAPIGuild(guild, ds, { full: true }),
+        d: toAPIGuild(guild, ds, { full: true, viewer: user.snowflake }),
       });
     }
     return c.json(apiMember, 201);

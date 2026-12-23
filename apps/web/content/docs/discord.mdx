@@ -50,7 +50,8 @@ client.run("test_bot_token")
 
 - Users: `GET/PATCH /users/@me`, `GET /users/:id`, `GET /users/@me/guilds`, `POST /users/@me/channels`
 - Guilds: `GET/POST/PATCH/DELETE /guilds/:id`; roles, members, emojis, bans subroutes
-- Channels: `GET/POST /guilds/:id/channels`, `GET/PATCH/DELETE /channels/:id`, typing, pins, invites
+- Channels: `GET/POST /guilds/:id/channels`, `GET/PATCH/DELETE /channels/:id`, typing, pins, invites and their target users
+- Permissions: overwrites, and computed permissions at `GET /channels/:id/permissions/member/:userId`, `.../role/:roleId`, and the same two under `/guilds/:id`
 - Messages: `GET/POST /channels/:id/messages`, `GET/PATCH/DELETE /channels/:id/messages/:mid`, bulk-delete
 - Reactions: add/remove/list/clear
 - Threads: create from a message or standalone, active threads, thread members
@@ -68,12 +69,17 @@ client.run("test_bot_token")
 
 REST writes dispatch the matching Gateway events to connected bots: `READY`, `GUILD_CREATE`, `GUILD_UPDATE/DELETE`, `CHANNEL_*`, `THREAD_*`, `MESSAGE_*`, `MESSAGE_REACTION_*`, `GUILD_MEMBER_*`, `GUILD_ROLE_*`, `GUILD_BAN_*`, `TYPING_START`, `INTERACTION_CREATE`, `VOICE_STATE_UPDATE`, `STAGE_INSTANCE_*`, `AUTO_MODERATION_RULE_*`, `GUILD_SCHEDULED_EVENT_*`, and `GUILD_STICKERS_UPDATE`. Events are filtered by the connection's intents and guild membership. `REQUEST_GUILD_MEMBERS` is answered with a `GUILD_MEMBERS_CHUNK`.
 
+## Channels a bot cannot view
+
+A bot receives channels it cannot view in the obfuscated form Discord uses: the name is `___hidden___`, the flags are `1 << 17`, and the only overwrite denies `VIEW_CHANNEL` to `@everyone`. It gets no messages, reactions, typing or thread events from them, and `GET /guilds/:id/channels` leaves them out. When an overwrite or role change gives the bot access, it receives a full `CHANNEL_UPDATE`. Set up private channels with `PUT /channels/:id/permissions/:overwriteId`. With `enforce_permissions`, REST calls under a channel the caller cannot view also return `403` with code `50001`.
+
 ## Driving multi-user scenarios in tests
 
 There is no human to click a button or send a message from a second account, so a few non-Discord control endpoints (all requiring `Authorization: Bot test_bot_token`) simulate other users. This is how you test flows like "ban after five warnings": post warnings as different users, then assert the bot's response.
 
 - `POST /__emulate/interactions` - run a command, click a button, or submit a modal (routed over the Gateway and/or the signed HTTP endpoint)
-- `POST /__emulate/messages` - post a message as an arbitrary user
+- `POST /__emulate/messages` - post a message as an arbitrary user (`channel_id`, `author_id`, `content`)
+- `POST /__emulate/gateway` - drop, hold or mute the bot's gateway connection
 - `POST /__emulate/voice-state` - set a user's voice state
 - `POST /__emulate/poll-vote` - cast a poll vote as a user
 
@@ -83,6 +89,39 @@ curl -X POST http://localhost:4000/__emulate/interactions \
   -d '{"type":2,"commandName":"ping"}'
 ```
 
+To act as several people, seed a token for each one. Every REST call made with a person's token (posting, editing, reacting, opening a thread) is theirs, and bots see them as a human author. Put them in a server through `guilds[].members`, or later with `PUT /guilds/:id/members/:userId`.
+
+```yaml
+discord:
+  users:
+    - username: ana
+  tokens:
+    - token: ana_token
+      user: ana
+```
+
+## Testing reconnects
+
+`POST /__emulate/gateway` breaks a bot's connection on purpose. Every field is optional and applies to the calling bot's own connections:
+
+- `disconnect: true` closes them. The bot reconnects as it would after a network drop.
+- `resume: false`, sent with `disconnect`, refuses the next `RESUME`, so the bot has to start a new session and misses what happened in between. By default the resume succeeds and replays it.
+- `hold: true` leaves the bot's `IDENTIFY` and `RESUME` unanswered until you send `hold: false`. Post messages in between to put them reliably inside the gap.
+- `mute: true` stops events on the current connection while heartbeats are still answered, so the bot looks connected but hears nothing. `mute: false` restores them, and a reconnect clears it.
+
+The response is `{ "connected": 1, "waiting": 0 }`: how many sessions are live, and how many handshakes are being held. Send `{}` to read it without changing anything.
+
+```bash
+# Drop the bot, post while it is away, then let it back in with a new session
+curl -X POST http://localhost:4000/__emulate/gateway \
+  -H "Authorization: Bot test_bot_token" -H "Content-Type: application/json" \
+  -d '{"disconnect":true,"resume":false,"hold":true}'
+
+curl -X POST http://localhost:4000/__emulate/gateway \
+  -H "Authorization: Bot test_bot_token" -H "Content-Type: application/json" \
+  -d '{"hold":false}'
+```
+
 ## Current limits
 
-The Gateway speaks JSON and ETF with `zlib-stream` and `zstd-stream` transport compression, supports `RESUME` with a per-session replay buffer, and validates the `shard` Identify field (always a single shard - guilds are never split). Voice supports the signaling handshake and the UDP media plane (IP discovery plus opaque RTP relay to other guild participants); audio is not decoded or transcoded. Rate limiting uses real per-route buckets and a global budget with `X-RateLimit-*` headers and `429` / `Retry-After`, shaped like Discord rather than byte-exact to production. Not yet implemented: multi-shard splitting and audio transcoding.
+The Gateway speaks JSON and ETF with `zlib-stream` and `zstd-stream` transport compression, supports `RESUME` with a per-session replay buffer, and validates the `shard` Identify field (there is always a single shard, and guilds are never split). Voice supports the signaling handshake and the UDP media plane (IP discovery plus opaque RTP relay to other guild participants); audio is not decoded or transcoded. Rate limiting uses real per-route buckets and a global budget with `X-RateLimit-*` headers and `429` / `Retry-After`, shaped like Discord rather than byte-exact to production. Not yet implemented: multi-shard splitting and audio transcoding.

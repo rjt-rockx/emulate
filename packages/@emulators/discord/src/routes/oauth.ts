@@ -40,6 +40,9 @@ function getPendingCodes(store: Store): Map<string, PendingCode> {
   return codes;
 }
 
+/** Sent on every authorization redirect (RFC 9207). */
+const ISSUER = "https://discord.com";
+
 export function oauthRoutes(ctx: DiscordRouteContext): void {
   const { app, store, baseUrl } = ctx;
 
@@ -129,6 +132,7 @@ export function oauthRoutes(ctx: DiscordRouteContext): void {
       fragment.set("expires_in", String(TOKEN_TTL_SECONDS));
       fragment.set("scope", scopes.join(" "));
       if (state) fragment.set("state", state);
+      fragment.set("iss", ISSUER);
       const target = new URL(redirectUri);
       target.hash = fragment.toString();
       return c.redirect(target.toString(), 302);
@@ -147,6 +151,7 @@ export function oauthRoutes(ctx: DiscordRouteContext): void {
     const url = new URL(redirectUri);
     url.searchParams.set("code", code);
     if (state) url.searchParams.set("state", state);
+    url.searchParams.set("iss", ISSUER);
     // Bot authorization echoes guild_id/permissions back to the redirect as a relationship hint.
     if (scope.split(/[ ,]+/).includes("bot")) {
       if (guildId) url.searchParams.set("guild_id", guildId);

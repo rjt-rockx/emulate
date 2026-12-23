@@ -213,6 +213,13 @@ Twilio API coverage:
   simulators, and inspector. Search numbers to buy with GET
   /2010-04-01/Accounts/{AccountSid}/AvailablePhoneNumbers/{CountryCode}/{Local|Mobile|TollFree}.json.
 
+Discord bots:
+  Set the client's REST base to <url>/api; the Gateway WebSocket is served on the same port and advertised by /gateway/bot.
+  Seed discord.tokens[] with a user to post, edit, and react as that person over REST.
+  POST /__emulate/interactions runs a command, clicks a button, or submits a modal.
+  POST /__emulate/gateway breaks the bot's connection to test recovery: disconnect, resume, hold, and mute.
+  Channels a bot cannot view arrive obfuscated, and it receives no events from them.
+
 Slack interactivity:
   Configure slack.oauth_apps[].interactivity_url and slack.signing_secret for signed button and modal callbacks.
   POST /_slack/simulate/block-actions clicks a stored button; POST /_slack/simulate/view-submission submits a modal.

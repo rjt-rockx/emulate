@@ -44,6 +44,7 @@ function buildResolved(
   options: unknown[] | undefined,
   targetSnowflake: string | undefined,
   commandType: number,
+  viewers: { user: string; bot: string },
 ): Record<string, Record<string, unknown>> | undefined {
   const resolved: Record<string, Record<string, unknown>> = {
     users: {},
@@ -75,7 +76,13 @@ function buildResolved(
     if (opt.type === 6) addUser(opt.value);
     else if (opt.type === 7) {
       const ch = ds.channels.findOneBy("snowflake", opt.value);
-      if (ch) resolved.channels[opt.value] = toAPIChannel(ch, ds);
+      if (ch) {
+        resolved.channels[opt.value] = {
+          ...toAPIChannel(ch, ds),
+          permissions: computePermissions(ds, viewers.user, ch.snowflake).toString(),
+          app_permissions: computePermissions(ds, viewers.bot, ch.snowflake).toString(),
+        };
+      }
     } else if (opt.type === 8) {
       const r = ds.roles.findOneBy("snowflake", opt.value);
       if (r) resolved.roles[opt.value] = toAPIRole(r);
@@ -132,7 +139,10 @@ export function buildInteraction(ds: DiscordStore, input: TriggerInput): BuiltIn
       options: input.commandOptions ?? [],
     };
     if (input.targetSnowflake) data.target_id = input.targetSnowflake;
-    const resolved = buildResolved(ds, guildSnowflake, input.commandOptions, input.targetSnowflake, commandType);
+    const resolved = buildResolved(ds, guildSnowflake, input.commandOptions, input.targetSnowflake, commandType, {
+      user: user.snowflake,
+      bot: application.bot_user_snowflake,
+    });
     if (resolved) data.resolved = resolved;
   } else if (input.type === InteractionType.MessageComponent) {
     data = { custom_id: input.customId ?? "", component_type: input.componentType ?? 2 };
@@ -187,13 +197,16 @@ export function buildInteraction(ds: DiscordStore, input: TriggerInput): BuiltIn
       : {}),
     data,
     locale: "en-US",
-    app_permissions: ALL_PERMISSIONS.toString(),
+    app_permissions: (channel
+      ? computePermissions(ds, application.bot_user_snowflake, channel.snowflake)
+      : ALL_PERMISSIONS
+    ).toString(),
     entitlements: [],
     // GUILD context (0) when in a guild, otherwise a bot DM (1).
     context: guildSnowflake ? 0 : 1,
     // Guild install (integration type "0") owner is the guild; user install ("1") is the user.
     authorizing_integration_owners: guildSnowflake ? { "0": guildSnowflake } : { "1": user.snowflake },
-    attachment_size_limit: 26_214_400,
+    attachment_size_limit: 20_971_520,
     ...(guildSnowflake ? { guild_locale: "en-US" } : {}),
     ...(guildSnowflake
       ? {

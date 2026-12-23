@@ -170,31 +170,4 @@ export function miscRoutes(ctx: DiscordRouteContext): void {
       users: [],
     });
   });
-
-  // ----- Invite target users (Social SDK) -----
-  app.get("/api/v:version/invites/:code/target-users", (c) => {
-    const auth = getAuth(c, store);
-    if (!auth) return unauthorized(c);
-    return c.json({ target_users: [] });
-  });
-  app.put("/api/v:version/invites/:code/target-users", async (c) => {
-    const auth = getAuth(c, store);
-    if (!auth) return unauthorized(c);
-    const body = (await c.req.json().catch(() => ({}))) as { target_user_ids?: string[] };
-    return c.json({ target_users: body.target_user_ids ?? [] });
-  });
-  app.get("/api/v:version/invites/:code/target-users/job-status", (c) => {
-    const auth = getAuth(c, store);
-    if (!auth) return unauthorized(c);
-    // Doc (invite.mdx:227-246): status is an integer enum 0-3 (0=NOT_STARTED, 1=IN_PROGRESS,
-    // 2=COMPLETED, 3=ERROR). The stub returns 2 (COMPLETED) with all documented fields present.
-    return c.json({
-      status: 2,
-      total_users: 0,
-      processed_users: 0,
-      created_at: new Date().toISOString(),
-      completed_at: new Date().toISOString(),
-      error_message: null,
-    });
-  });
 }

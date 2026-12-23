@@ -1,4 +1,6 @@
 import type { DiscordStore } from "./store.js";
+import type { DiscordChannel } from "./entities.js";
+import { ChannelType, isThreadType, isVoiceType } from "./constants.js";
 
 /** Discord permission bit flags (BigInt). */
 export const PermissionFlags = {
@@ -91,9 +93,12 @@ function parse(value: string | null | undefined): bigint {
  * Timed-out members (communication_disabled_until in the future) have their effective
  * permissions collapsed to only VIEW_CHANNEL + READ_MESSAGE_HISTORY, unless they are
  * the guild owner or hold ADMINISTRATOR (permissions.mdx:308-310).
+ *
+ * Threads carry no overwrites of their own and use their parent channel's.
  */
 export function computePermissions(ds: DiscordStore, userSnowflake: string, channelSnowflake: string): bigint {
-  const channel = ds.channels.findOneBy("snowflake", channelSnowflake);
+  const target = ds.channels.findOneBy("snowflake", channelSnowflake);
+  const channel = target && permissionChannel(ds, target);
   if (!channel) return 0n; // unknown channel is not a permission context (callers should 404 first)
   if (!channel.guild_snowflake) return ALL; // DM/group DM: everything allowed
   const guild = ds.guilds.findOneBy("snowflake", channel.guild_snowflake);
@@ -152,6 +157,68 @@ export function computeGuildPermissions(ds: DiscordStore, userSnowflake: string,
   // Timed-out members lose all permissions except VIEW_CHANNEL + READ_MESSAGE_HISTORY.
   if (isTimedOut(member)) base &= TIMEOUT_ALLOWED_PERMISSIONS;
   return base;
+}
+
+/** The channel whose overwrites apply: a thread's parent, otherwise the channel itself. */
+function permissionChannel(ds: DiscordStore, channel: DiscordChannel): DiscordChannel {
+  if (!isThreadType(channel.type) || !channel.parent_snowflake) return channel;
+  return ds.channels.findOneBy("snowflake", channel.parent_snowflake) ?? channel;
+}
+
+/** Permissions a role grants together with @everyone, in a channel when one is given. */
+export function computeRolePermissions(
+  ds: DiscordStore,
+  roleSnowflake: string,
+  guildSnowflake: string,
+  channel?: DiscordChannel,
+): bigint {
+  let perms =
+    parse(ds.roles.findOneBy("snowflake", guildSnowflake)?.permissions) |
+    parse(ds.roles.findOneBy("snowflake", roleSnowflake)?.permissions);
+  if (perms & PermissionFlags.Administrator) return ALL;
+  if (!channel) return perms;
+  const overwrites = permissionChannel(ds, channel).permission_overwrites;
+  for (const id of new Set([guildSnowflake, roleSnowflake])) {
+    const ow = overwrites.find((o) => o.type === 0 && o.id === id);
+    if (ow) perms = (perms & ~parse(ow.deny)) | parse(ow.allow);
+  }
+  return perms;
+}
+
+/** Drop everything a missing VIEW_CHANNEL, or CONNECT on voice and stage channels, implicitly denies. */
+export function maskImplicitPermissions(perms: bigint, channel: DiscordChannel): bigint {
+  if (!(perms & PermissionFlags.ViewChannel)) return 0n;
+  if (isVoiceType(channel.type) && !(perms & PermissionFlags.Connect)) return PermissionFlags.ViewChannel;
+  return perms;
+}
+
+/**
+ * Whether a user can see a channel: they hold VIEW_CHANNEL, are connected to it (voice), or it is a
+ * category with a visible child. Private threads are also limited to their members and MANAGE_THREADS.
+ */
+export function canViewChannel(ds: DiscordStore, userSnowflake: string, channel: DiscordChannel): boolean {
+  if (!channel.guild_snowflake) return true;
+  const perms = computePermissions(ds, userSnowflake, channel.snowflake);
+  if (hasPermission(perms, PermissionFlags.ViewChannel)) {
+    return (
+      channel.type !== ChannelType.PrivateThread ||
+      hasPermission(perms, PermissionFlags.ManageThreads) ||
+      ds.threadMembers
+        .findBy("thread_snowflake", channel.snowflake)
+        .some((member) => member.user_snowflake === userSnowflake)
+    );
+  }
+  if (isVoiceType(channel.type)) {
+    return ds.voiceStates
+      .findBy("guild_snowflake", channel.guild_snowflake)
+      .some((v) => v.user_snowflake === userSnowflake && v.channel_snowflake === channel.snowflake);
+  }
+  if (channel.type === ChannelType.GuildCategory) {
+    return ds.channels
+      .findBy("guild_snowflake", channel.guild_snowflake)
+      .some((child) => child.parent_snowflake === channel.snowflake && canViewChannel(ds, userSnowflake, child));
+  }
+  return false;
 }
 
 export function hasPermission(perms: bigint, flag: bigint): boolean {

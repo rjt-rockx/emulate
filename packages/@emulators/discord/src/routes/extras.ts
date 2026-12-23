@@ -18,7 +18,10 @@ import {
   requireBot,
   requireGuild,
   requireMessage,
+  requirePermission,
+  readBody,
 } from "../helpers.js";
+import { PermissionFlags } from "../permissions.js";
 import { Intents } from "../gateway/intents.js";
 import type { APIBan, APIInvite } from "discord-api-types/v10";
 import type { DiscordBan, DiscordInvite } from "../entities.js";
@@ -362,6 +365,7 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
       target_type?: number;
       target_user_id?: string;
       target_application_id?: string;
+      target_user_ids?: string[];
     };
 
     // Validate ranges: max_age 0-604800 (7 days), max_uses 0-100 — out-of-range is a 50035.
@@ -389,7 +393,7 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
     const targetType = body.target_type ?? null;
 
     // Unless `unique` is set, reuse an existing equivalent invite on this channel (Discord behavior).
-    if (!body.unique) {
+    if (!body.unique && !body.target_user_ids) {
       const existing = ds.invites
         .findBy("channel_snowflake", channel.snowflake)
         .find(
@@ -417,6 +421,7 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
       target_type: targetType,
       target_user_snowflake: body.target_user_id ?? null,
       target_application_snowflake: body.target_application_id ?? null,
+      ...(body.target_user_ids ? { target_user_snowflakes: body.target_user_ids } : {}),
       flags: 0,
     });
     // I4: INVITE_CREATE must include expires_at and target fields when present.
@@ -491,6 +496,94 @@ export function extrasRoutes(ctx: DiscordRouteContext): void {
     const guildScheduledEventId = c.req.query("guild_scheduled_event_id") ?? null;
     return c.json(toAPIInvite(invite, ds, { withCounts, guildScheduledEventId }));
   });
+
+  // ----- Invite target users: who may see and accept an invite -----
+
+  /** The invite, when the caller made it or holds `flag` in its guild. */
+  const requireInviteManager = (c: Context<AppEnv>, flag: bigint) => {
+    const g = requireBot(c, store);
+    if (g instanceof Response) return g;
+    const { auth, ds } = g;
+    const invite = ds.invites.findOneBy("code", c.req.param("code") ?? "");
+    if (!invite) return unknownInvite(c);
+    if (invite.inviter_snowflake !== auth.user?.snowflake) {
+      const denied = requirePermission(c, store, auth.user?.snowflake, flag, {
+        guildId: invite.guild_snowflake ?? undefined,
+      });
+      if (denied) return denied;
+    }
+    return { ds, invite, targets: invite.target_user_snowflakes ?? [] };
+  };
+
+  app.get("/api/v:version/invites/:code/target-users", (c) => {
+    const g = requireInviteManager(c, PermissionFlags.ViewAuditLog);
+    if (g instanceof Response) return g;
+    return c.body(["user_id", ...g.targets, ""].join("\n"), 200, { "Content-Type": "text/csv" });
+  });
+
+  app.put("/api/v:version/invites/:code/target-users", async (c) => {
+    const g = requireInviteManager(c, PermissionFlags.ManageGuild);
+    if (g instanceof Response) return g;
+    const file = (await c.req.parseBody().catch(() => ({}) as Record<string, unknown>)).target_users_file;
+    if (!(file instanceof File)) return invalidFormBody(c, { target_users_file: "This field is required." });
+    const lines = (await file.text()).split(/\r?\n/).map((line) => line.trim());
+    const errors = lines.flatMap((line, i) =>
+      !line || (i === 0 && line === "user_id") || /^\d{17,20}$/.test(line)
+        ? []
+        : [`Line ${i + 1}: invalid user ID - must be a valid Discord snowflake`],
+    );
+    if (errors.length > 0) return c.json({ target_users_file: errors }, 400);
+    g.ds.invites.update(g.invite.id, { target_user_snowflakes: lines.filter((line) => /^\d+$/.test(line)) });
+    return c.body(null, 204);
+  });
+
+  // The CSV is applied straight away, so the job always reads as completed.
+  app.get("/api/v:version/invites/:code/target-users/job-status", (c) => {
+    const g = requireInviteManager(c, PermissionFlags.ViewAuditLog);
+    if (g instanceof Response) return g;
+    return c.json({
+      status: 2,
+      total_users: g.targets.length,
+      processed_users: g.targets.length,
+      created_at: g.invite.updated_at,
+      completed_at: g.invite.updated_at,
+      error_message: null,
+    });
+  });
+
+  const updateTargets = (g: { ds: DiscordStore; invite: DiscordInvite }, targets: Iterable<string>): void => {
+    g.ds.invites.update(g.invite.id, { target_user_snowflakes: [...new Set(targets)] });
+  };
+
+  app.put("/api/v:version/invites/:code/target-users/:userId", (c) => {
+    const g = requireInviteManager(c, PermissionFlags.ManageGuild);
+    if (g instanceof Response) return g;
+    updateTargets(g, [...g.targets, c.req.param("userId")]);
+    return c.body(null, 204);
+  });
+
+  app.delete("/api/v:version/invites/:code/target-users/:userId", (c) => {
+    const g = requireInviteManager(c, PermissionFlags.ManageGuild);
+    if (g instanceof Response) return g;
+    updateTargets(
+      g,
+      g.targets.filter((id) => id !== c.req.param("userId")),
+    );
+    return c.body(null, 204);
+  });
+
+  for (const action of ["bulk-add", "bulk-delete"]) {
+    app.post(`/api/v:version/invites/:code/target-users/${action}`, async (c) => {
+      const g = requireInviteManager(c, PermissionFlags.ManageGuild);
+      if (g instanceof Response) return g;
+      const { user_ids: ids } = await readBody<{ user_ids: string[] }>(c);
+      if (!Array.isArray(ids) || ids.length < 1 || ids.length > 1000) {
+        return invalidFormBody(c, { user_ids: "Must be between 1 and 1000 in length." });
+      }
+      updateTargets(g, action === "bulk-add" ? [...g.targets, ...ids] : g.targets.filter((id) => !ids.includes(id)));
+      return c.body(null, 204);
+    });
+  }
 
   app.delete("/api/v:version/invites/:code", (c) => {
     const g = requireBot(c, store);

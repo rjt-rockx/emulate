@@ -386,6 +386,8 @@ export interface DiscordInvite extends Entity {
   target_type?: number | null;
   target_user_snowflake?: string | null;
   target_application_snowflake?: string | null;
+  /** When set, only these users may see and accept the invite. */
+  target_user_snowflakes?: string[];
   flags?: number;
 }
 

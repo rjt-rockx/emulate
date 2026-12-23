@@ -8,16 +8,17 @@ allowed-tools: Bash(npx emulate:*), Bash(curl:*)
 
 Fully stateful Discord API emulation: a REST API under `/api/v10` plus a real Gateway
 WebSocket on the same port, so real clients like discord.js and discord.py connect and run
-against it. Every documented REST endpoint is implemented and behaviorally tested.
+against it. Nearly every documented REST endpoint is implemented, and responses are checked against
+Discord's published OpenAPI spec.
 
 REST mutations dispatch the matching Gateway events to connected bots, filtered by intents and
 guild membership; message content is gated by the `MESSAGE_CONTENT` intent exactly as real
 Discord does.
 
 Coverage:
-- Users, guilds (roles, members — including single-role add/remove, search, nick — emojis,
+- Users, guilds (roles; members, including single-role add/remove, search and nick; emojis,
   preview, widget, welcome screen, onboarding, integrations, vanity URL, prune, audit log).
-- Channels (permission overwrites, typing, pins via the current `/messages/pins` API),
+- Channels (permission overwrites, computed permissions, hidden channels, typing, pins via the current `/messages/pins` API),
   messages (edit, delete, bulk delete, crosspost, reactions, polls), threads (create, active
   and archived listings, members), invites, bans (and bulk-ban).
 - OAuth2 (authorize UI, code + client-credentials token exchange, `@me`, connections).
@@ -47,7 +48,7 @@ SSRC). Two bots joined to the same voice channel can exchange audio end to end.
 # Discord only
 npx emulate --service discord
 
-# Default port (when run alone): http://localhost:4000
+# Default port (when run alone): http://localhost:4000. With every service running: 4018
 # REST base:  http://localhost:4000/api/v10
 # Gateway:    ws://localhost:4000/  (advertised by GET /api/v10/gateway/bot)
 ```
@@ -166,6 +167,10 @@ REST writes dispatch the matching Gateway events to connected bots: `READY`, `GU
 `GUILD_ROLE_*`, `TYPING_START`, and `INTERACTION_CREATE`. Events are filtered by the
 connection's intents and guild membership.
 
+## Channels a bot cannot view
+
+A bot receives channels it cannot view in the obfuscated form Discord uses: the name is `___hidden___`, the flags are `1 << 17`, and the only overwrite denies `VIEW_CHANNEL` to `@everyone`. It gets no messages, reactions, typing or thread events from them, and `GET /guilds/:id/channels` leaves them out. When an overwrite or role change gives the bot access, it receives a full `CHANNEL_UPDATE`. Set up private channels with `PUT /channels/:id/permissions/:overwriteId`. With `enforce_permissions`, REST calls under a channel the caller cannot view also return `403` with code `50001`.
+
 ## Triggering interactions in tests
 
 There is no real Discord client to click a button, so a control endpoint simulates a user
@@ -176,6 +181,43 @@ over the Gateway and/or the configured HTTP interactions endpoint:
 curl -X POST http://localhost:4000/__emulate/interactions \
   -H "Authorization: Bot test_bot_token" -H "Content-Type: application/json" \
   -d '{"type":2,"commandName":"ping"}'
+```
+
+## Acting as other people
+
+To act as several people, seed a token for each one. Every REST call made with a person's token (posting, editing, reacting, opening a thread) is theirs, and bots see them as a human author. Put them in a server through `guilds[].members`, or later with `PUT /guilds/:id/members/:userId`.
+
+```yaml
+discord:
+  users:
+    - username: ana
+  tokens:
+    - token: ana_token
+      user: ana
+```
+
+`POST /__emulate/messages` with `channel_id`, `author_id` and `content` posts as any user without a token.
+
+## Testing reconnects
+
+`POST /__emulate/gateway` breaks a bot's connection on purpose. Every field is optional and applies to the calling bot's own connections:
+
+- `disconnect: true` closes them. The bot reconnects as it would after a network drop.
+- `resume: false`, sent with `disconnect`, refuses the next `RESUME`, so the bot has to start a new session and misses what happened in between. By default the resume succeeds and replays it.
+- `hold: true` leaves the bot's `IDENTIFY` and `RESUME` unanswered until you send `hold: false`. Post messages in between to put them reliably inside the gap.
+- `mute: true` stops events on the current connection while heartbeats are still answered, so the bot looks connected but hears nothing. `mute: false` restores them, and a reconnect clears it.
+
+The response is `{ "connected": 1, "waiting": 0 }`: how many sessions are live, and how many handshakes are being held. Send `{}` to read it without changing anything.
+
+```bash
+# Drop the bot, post while it is away, then let it back in with a new session
+curl -X POST http://localhost:4000/__emulate/gateway \
+  -H "Authorization: Bot test_bot_token" -H "Content-Type: application/json" \
+  -d '{"disconnect":true,"resume":false,"hold":true}'
+
+curl -X POST http://localhost:4000/__emulate/gateway \
+  -H "Authorization: Bot test_bot_token" -H "Content-Type: application/json" \
+  -d '{"hold":false}'
 ```
 
 ## Current limits

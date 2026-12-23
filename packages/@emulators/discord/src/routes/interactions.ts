@@ -1,6 +1,7 @@
 import type { DiscordRouteContext } from "../context.js";
 import { getDiscordStore } from "../store.js";
 import { requireBot, notFound, discordError, invalidFormBody, toAPIMessage, redactMessageContent } from "../helpers.js";
+import { ComponentType } from "../constants.js";
 import { Intents } from "../gateway/intents.js";
 import { buildInteraction, type TriggerInput } from "../interactions/trigger.js";
 import {
@@ -73,6 +74,16 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
       }
       if (components.length < 1 || components.length > 5) {
         return invalidFormBody(c, { "data.components": "Must be between 1 and 5 in length." });
+      }
+      for (const [i, label] of (components as Array<{ component?: Record<string, unknown> }>).entries()) {
+        const input = label?.component;
+        if (!input || input.type !== ComponentType.ColorPicker || input.default == null) continue;
+        const color = input.default;
+        if (typeof color !== "number" || !Number.isInteger(color) || color < 0 || color > 0xffffff) {
+          return invalidFormBody(c, {
+            [`data.components.${i}.component.default`]: "int value should be between 0 and 16777215.",
+          });
+        }
       }
     }
 

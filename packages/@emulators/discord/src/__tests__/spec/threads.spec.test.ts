@@ -10,6 +10,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { createDiscordTestApp, api, botHeaders, json } from "../helpers.js";
+import { PermissionFlags } from "../../permissions.js";
 import { getDiscordStore } from "../../store.js";
 import { createChannel, createMessage, createUser, createToken, addGuildMember } from "../../factories.js";
 
@@ -905,7 +906,12 @@ describe("threads.mdx — T-1 Permission enforcement on thread routes (enforce_p
       const ch = ds.channels.findOneBy("snowflake", chId);
       if (ch) {
         const ows = ch.permission_overwrites.filter((o) => !(o.type === 1 && o.id === nopermsUser.snowflake));
-        ows.push({ id: nopermsUser.snowflake, type: 1, allow: "0", deny: String((1n << 53n) - 1n) });
+        ows.push({
+          id: nopermsUser.snowflake,
+          type: 1,
+          allow: "0",
+          deny: String(((1n << 53n) - 1n) & ~PermissionFlags.ViewChannel),
+        });
         ds.channels.update(ch.id, { permission_overwrites: ows });
       }
     }

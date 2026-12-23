@@ -12,7 +12,12 @@ import {
   getAuth,
   unauthorized,
   notFound,
+  forbidden,
+  permissionsEnforced,
   unknownChannel,
+  unknownMember,
+  unknownRole,
+  getGuildMember,
   invalidFormBody,
   toAPIChannel,
   toAPIMember,
@@ -26,8 +31,15 @@ import {
 } from "../helpers.js";
 import { createChannel } from "../factories.js";
 import { Intents } from "../gateway/intents.js";
-import { PermissionFlags } from "../permissions.js";
-import { ChannelType, isThreadType, isForumType, AUTO_ARCHIVE_DURATIONS } from "../constants.js";
+import {
+  canViewChannel,
+  computeGuildPermissions,
+  computePermissions,
+  computeRolePermissions,
+  maskImplicitPermissions,
+  PermissionFlags,
+} from "../permissions.js";
+import { ChannelType, isThreadType, isForumType, isVoiceType, AUTO_ARCHIVE_DURATIONS } from "../constants.js";
 
 /** Message flag bit for a crossposted (published) announcement message (CROSSPOSTED, 1 << 0). */
 const MESSAGE_FLAG_CROSSPOSTED = 1 << 0;
@@ -35,15 +47,25 @@ const MESSAGE_FLAG_CROSSPOSTED = 1 << 0;
 export function channelsRoutes(ctx: DiscordRouteContext): void {
   const { app, store, bus } = ctx;
 
+  // With permissions enforced, nothing under a channel the caller cannot view is reachable.
+  app.use("/api/v:version/channels/:channelId/*", async (c, next) => {
+    const auth = permissionsEnforced(store) ? getAuth(c, store) : null;
+    const ds = getDiscordStore(store);
+    const channel = auth?.user && ds.channels.findOneBy("snowflake", c.req.param("channelId"));
+    if (auth?.user && channel && !canViewChannel(ds, auth.user.snowflake, channel)) return forbidden(c);
+    await next();
+  });
+
   app.get("/api/v:version/guilds/:guildId/channels", (c) => {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
-    const { ds } = g;
+    const { auth, ds } = g;
     const guildId = c.req.param("guildId");
     const _guild = requireGuild(c, ds, guildId);
     if (_guild instanceof Response) return _guild;
     const channels = ds.channels
       .findBy("guild_snowflake", guildId)
+      .filter((ch) => canViewChannel(ds, auth.user?.snowflake ?? "", ch))
       .sort((a, b) => a.position - b.position)
       .map((ch) => toAPIChannel(ch, ds));
     return c.json(channels);
@@ -394,6 +416,44 @@ export function channelsRoutes(ctx: DiscordRouteContext): void {
   });
 
   // Permission overwrites
+
+  const permissionsRoute = (kind: "member" | "role", scope: "channels" | "guilds") => {
+    app.get(`/api/v:version/${scope}/:scopeId/permissions/${kind}/:targetId`, (c) => {
+      const g = requireBot(c, store);
+      if (g instanceof Response) return g;
+      const { auth, ds } = g;
+      const channel = scope === "channels" ? requireChannel(c, ds, c.req.param("scopeId")) : undefined;
+      if (channel instanceof Response) return channel;
+      const guild = requireGuild(c, ds, channel ? (channel.guild_snowflake ?? "") : c.req.param("scopeId"));
+      if (guild instanceof Response) return guild;
+      if (channel) {
+        const flags = PermissionFlags.ViewChannel | (isVoiceType(channel.type) ? PermissionFlags.Connect : 0n);
+        const denied = requirePermission(c, store, auth.user?.snowflake, flags, { channelId: channel.snowflake });
+        if (denied) return denied;
+      }
+
+      const targetId = c.req.param("targetId");
+      let perms: bigint;
+      let isBot = false;
+      if (kind === "member") {
+        if (!getGuildMember(ds, guild.snowflake, targetId)) return unknownMember(c);
+        isBot = ds.users.findOneBy("snowflake", targetId)?.bot ?? false;
+        perms = channel
+          ? computePermissions(ds, targetId, channel.snowflake)
+          : computeGuildPermissions(ds, targetId, guild.snowflake);
+      } else {
+        if (ds.roles.findOneBy("snowflake", targetId)?.guild_snowflake !== guild.snowflake) return unknownRole(c);
+        perms = computeRolePermissions(ds, targetId, guild.snowflake, channel);
+      }
+      // Discord leaves a bot's permissions unmasked.
+      if (channel && !isBot && c.req.query("implicit") !== "false") perms = maskImplicitPermissions(perms, channel);
+      return c.json({ permissions: perms.toString() });
+    });
+  };
+  for (const scope of ["channels", "guilds"] as const) {
+    permissionsRoute("member", scope);
+    permissionsRoute("role", scope);
+  }
 
   app.put("/api/v:version/channels/:channelId/permissions/:overwriteId", async (c) => {
     const g = requireBot(c, store);

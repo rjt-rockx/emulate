@@ -120,13 +120,11 @@ describe("misc documented endpoints", () => {
     expect((await res.json()) as unknown[]).toEqual([]);
   });
 
-  it("returns an activity instance and invite target users", async () => {
+  it("returns an activity instance", async () => {
     const { app, store } = createDiscordTestApp();
     const { app: appId } = ids(store);
     const inst = await app.request(api(`/applications/${appId}/activity-instances/abc`), { headers: botHeaders() });
     expect((await json<{ instance_id: string }>(inst)).instance_id).toBe("abc");
-    const targets = await app.request(api(`/invites/xyz/target-users`), { headers: botHeaders() });
-    expect((await json<{ target_users: unknown[] }>(targets)).target_users).toEqual([]);
   });
 });
 

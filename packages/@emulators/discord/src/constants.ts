@@ -40,7 +40,35 @@ export const ComponentType = {
   RoleSelect: 6,
   MentionableSelect: 7,
   ChannelSelect: 8,
+  Section: 9,
+  TextDisplay: 10,
+  Thumbnail: 11,
+  MediaGallery: 12,
+  File: 13,
+  Separator: 14,
+  Container: 17,
+  Label: 18,
+  Collapsible: 24,
+  OverflowMenu: 25,
+  MenuActionItem: 26,
+  ColorPicker: 28,
 } as const;
+
+/** Component types that need the IS_COMPONENTS_V2 message flag. */
+export const isV2OnlyType = (type: number): boolean =>
+  (type >= ComponentType.Section && type <= ComponentType.Container) ||
+  type === ComponentType.Collapsible ||
+  type === ComponentType.OverflowMenu;
+
+/** Components allowed inside a Collapsible item. */
+export const COLLAPSIBLE_CHILD_TYPES = new Set<number>([
+  ComponentType.ActionRow,
+  ComponentType.Section,
+  ComponentType.TextDisplay,
+  ComponentType.MediaGallery,
+  ComponentType.File,
+  ComponentType.Separator,
+]);
 
 /** True for the five select-menu component types (string, user, role, mentionable, channel). */
 export const isSelectType = (type: number): boolean =>
@@ -59,3 +87,6 @@ export const ButtonStyle = {
   Link: 5,
   Premium: 6,
 } as const;
+
+/** Menu Action Item styles. */
+export const MenuActionItemStyle = { Default: 1, Danger: 2, Link: 3 } as const;

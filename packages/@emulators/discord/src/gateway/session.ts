@@ -23,6 +23,8 @@ export interface GatewaySession {
   applicationSnowflake: string | null;
   /** Guild ids the bot is a member of (drives guild-scoped event filtering). */
   guildIds: Set<string>;
+  /** Guild channels the bot cannot view, which it was sent in obfuscated form. */
+  hiddenChannelIds: Set<string>;
   /** Last sequence number sent on this connection. */
   seq: number;
   /** Recently dispatched events, retained for RESUME replay (bounded). */
@@ -40,6 +42,8 @@ export interface GatewaySession {
   heartbeatInterval: number;
   /** Timer that closes the connection (4009) if no heartbeat arrives in time. */
   zombieTimer?: ReturnType<typeof setTimeout>;
+  /** Set by the test control: events are recorded for RESUME but not sent, while heartbeats are still answered. */
+  muted?: boolean;
   /** Start of the current command-rate-limit window (ms epoch). */
   commandWindowStart: number;
   /** Number of inbound commands counted in the current window. */
@@ -57,6 +61,7 @@ export interface ResumableState {
   botUserSnowflake: string | null;
   applicationSnowflake: string | null;
   guildIds: Set<string>;
+  hiddenChannelIds: Set<string>;
   seq: number;
   buffer: BufferedEvent[];
   timer: ReturnType<typeof setTimeout>;

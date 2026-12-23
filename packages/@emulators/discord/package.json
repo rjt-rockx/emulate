@@ -32,6 +32,7 @@
     "build": "tsup --clean",
     "dev": "tsup --watch src",
     "test": "vitest run",
+    "sync-spec": "curl -fsSL https://raw.githubusercontent.com/discord/discord-api-spec/main/specs/openapi.json -o src/__tests__/oracle/openapi.json",
     "clean": "rm -rf dist .turbo",
     "type-check": "tsc-ts --noEmit",
     "type-check:tsc": "tsc --noEmit",

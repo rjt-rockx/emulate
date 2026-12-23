@@ -16,8 +16,14 @@ import type {
 } from "discord-api-types/v10";
 import { type Context, type AppEnv, type ContentfulStatusCode, type Store } from "@emulators/core";
 import { getDiscordStore, type DiscordStore } from "./store.js";
-import { computePermissions, computeGuildPermissions, hasPermission } from "./permissions.js";
-import { ChannelType, isThreadType, isVoiceType, isForumType } from "./constants.js";
+import {
+  canViewChannel,
+  computePermissions,
+  computeGuildPermissions,
+  hasPermission,
+  PermissionFlags,
+} from "./permissions.js";
+import { ChannelType, ComponentType, isThreadType, isVoiceType, isForumType } from "./constants.js";
 import { Intents } from "./gateway/intents.js";
 import type { DiscordEventBus } from "./gateway/dispatcher.js";
 import type {
@@ -636,6 +642,27 @@ export function toAPIVoiceState(v: DiscordVoiceState, ds: DiscordStore): APIVoic
   };
 }
 
+/** Set on channels the Gateway sends to a bot that cannot view them. Never set over REST. */
+export const CHANNEL_OBFUSCATED = 1 << 17;
+
+/** The reduced channel object the Gateway sends for a channel the bot cannot view. */
+export function toObfuscatedChannel(channel: APIChannel): APIChannel {
+  const c = channel as unknown as Record<string, unknown>;
+  return {
+    id: c.id,
+    type: c.type,
+    guild_id: c.guild_id,
+    position: c.position,
+    parent_id: c.parent_id,
+    name: "___hidden___",
+    flags: CHANNEL_OBFUSCATED,
+    topic: null,
+    last_message_id: null,
+    ...(isVoiceType(channel.type) ? { bitrate: 64_000, user_limit: 0 } : {}),
+    permission_overwrites: [{ id: c.guild_id, type: 0, allow: "0", deny: PermissionFlags.ViewChannel.toString() }],
+  } as unknown as APIChannel;
+}
+
 // APIChannel is a discriminated union over `type`; the emulator builds the
 // variant fields dynamically, so the typed return is asserted at the call sites
 // below rather than narrowed per-branch. The doc-driven spec suite guards the
@@ -788,6 +815,16 @@ function assignComponentIds(components: unknown): unknown[] {
     const node = { ...((c ?? {}) as Record<string, unknown>) };
     if (node.id === undefined) node.id = next++;
     if (Array.isArray(node.components)) node.components = node.components.map(walk);
+    if (node.accessory) node.accessory = walk(node.accessory);
+    // Collapsible items and overflow menu groups have no id of their own, but what they hold does.
+    for (const key of ["items", "groups"]) {
+      if (node.type !== ComponentType.Collapsible && node.type !== ComponentType.OverflowMenu) break;
+      if (!Array.isArray(node[key])) continue;
+      node[key] = (node[key] as Array<{ components?: unknown[] }>).map((group) => ({
+        ...group,
+        components: (group.components ?? []).map(walk),
+      }));
+    }
     return node;
   };
   return components.map(walk);
@@ -901,6 +938,8 @@ export interface GuildSerializeOptions {
   /** Include channels, members, and member_count (used by GUILD_CREATE). */
   full?: boolean;
   withCounts?: boolean;
+  /** Bot receiving a GUILD_CREATE: channels it cannot view are obfuscated and their threads left out. */
+  viewer?: string;
 }
 
 export function toAPIGuild(g: DiscordGuild, ds: DiscordStore, opts: GuildSerializeOptions = {}): APIGuild {
@@ -961,7 +1000,11 @@ export function toAPIGuild(g: DiscordGuild, ds: DiscordStore, opts: GuildSeriali
   if (opts.full) {
     const allChannels = ds.channels.findBy("guild_snowflake", g.snowflake);
     const members = ds.members.findBy("guild_snowflake", g.snowflake).map((m) => toAPIMember(m, ds));
-    const channels = allChannels.filter((c) => !isThreadType(c.type)).map((c) => toAPIChannel(c, ds));
+    const { viewer } = opts;
+    const canView = (c: DiscordChannel) => !viewer || canViewChannel(ds, viewer, c);
+    const channels = allChannels
+      .filter((c) => !isThreadType(c.type))
+      .map((c) => (canView(c) ? toAPIChannel(c, ds) : toObfuscatedChannel(toAPIChannel(c, ds))));
     base.channels = channels;
     base.members = members;
     base.member_count = members.length;
@@ -969,7 +1012,7 @@ export function toAPIGuild(g: DiscordGuild, ds: DiscordStore, opts: GuildSeriali
     base.unavailable = false;
     base.joined_at = g.created_at;
     // discord.js hydrates these caches from GUILD_CREATE; populate them from current state.
-    base.threads = allChannels.filter((c) => isThreadType(c.type)).map((c) => toAPIChannel(c, ds));
+    base.threads = allChannels.filter((c) => isThreadType(c.type) && canView(c)).map((c) => toAPIChannel(c, ds));
     base.voice_states = ds.voiceStates.findBy("guild_snowflake", g.snowflake).map((v) => {
       const state = toAPIVoiceState(v, ds);
       delete state.guild_id; // omitted inside GUILD_CREATE

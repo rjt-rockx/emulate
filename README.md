@@ -1662,7 +1662,7 @@ Stateful Discord emulation: the REST API under `/api/v10` plus a real **Gateway 
 ### REST (under `/api/v10`)
 - **Users** - `GET/PATCH /users/@me`, `GET /users/:id`, `GET /users/@me/guilds`, current-user guild member, leave guild, create DM / group DM, connections, application role connection
 - **Guilds** - CRUD; roles, members (roles, nick, search), bans (+ bulk ban), emojis and application emojis, audit log, templates, welcome screen, onboarding, widget, vanity URL, prune, voice regions, join requests, voice states
-- **Channels** - CRUD, permission overwrites, pins, invites, typing indicator, announcement followers, threads (active + public/private/announcement archived), thread members
+- **Channels** - CRUD, permission overwrites, computed member and role permissions, pins, invites, typing indicator, announcement followers, threads (active + public/private/announcement archived), thread members
 - **Messages** - CRUD, bulk delete, crosspost, reactions (add/remove/list/clear), polls (answer voters, expire)
 - **Webhooks** - channel webhook CRUD and execution, GitHub/Slack-compatible variants, edit/delete `@original` and followup messages
 - **Interactions & commands** - interaction callback and followups; application commands (global + guild) with bulk overwrite and command permissions
@@ -1680,8 +1680,14 @@ Interactions are delivered over the Gateway (`INTERACTION_CREATE`) and via the *
 Because there is no human clicking buttons, a few non-Discord control endpoints (all requiring `Authorization: Bot <token>`) drive multi-user scenarios in tests:
 - `POST /__emulate/interactions` - simulate a user running a command, clicking a button, or submitting a modal
 - `POST /__emulate/messages` - post a message as an arbitrary user (for testing moderation flows)
+- `POST /__emulate/gateway` - break the bot's gateway connection to test its recovery: `disconnect` (with `resume: false` to force a new session), `hold` the handshake while messages are posted, or `mute` events while heartbeats are still answered
 - `POST /__emulate/voice-state` - set a user's voice state
 - `POST /__emulate/poll-vote` - cast a poll vote as a user
+
+Seed a token for each person (`tokens: [{ token: ana_token, user: ana }]`) to post, edit and react as them over plain REST.
+
+### Hidden channels
+A bot receives channels it cannot view in the obfuscated form Discord uses: the name is `___hidden___`, the flags are `1 << 17`, and the only overwrite denies `VIEW_CHANNEL` to `@everyone`. It gets no messages, reactions, typing or thread events from them, and `GET /guilds/:id/channels` leaves them out. When an overwrite or role change gives the bot access, it receives a full `CHANNEL_UPDATE`. Set up private channels with `PUT /channels/:id/permissions/:overwriteId`. With `enforce_permissions`, REST calls under a channel the caller cannot view also return `403` with code `50001`.
 
 ### Rate limiting & inspector
 Responses carry Discord-style `X-RateLimit-*` headers backed by real per-route buckets plus a global budget; an exhausted bucket returns `429` with `Retry-After`. `GET /` serves a tabbed local inspector.

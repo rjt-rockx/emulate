@@ -152,6 +152,18 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
       guild_id: thread.guild_snowflake ?? undefined,
       member_count: thread.member_count ?? 0,
     };
+    // Being added to a private thread is how a member learns that it exists.
+    if (thread.type === ChannelType.PrivateThread) {
+      for (const userId of change.added ?? []) {
+        bus.publish({
+          t: "THREAD_CREATE",
+          guildId: thread.guild_snowflake,
+          requiredIntents: Intents.Guilds,
+          targetUserId: userId,
+          d: { ...toAPIChannel(thread, ds), member: selfThreadMember(threadId, userId, new Date().toISOString()) },
+        });
+      }
+    }
     if (change.added?.length) {
       d.added_members = change.added.map((userId) => {
         const m = ds.threadMembers.findBy("thread_snowflake", threadId).find((tm) => tm.user_snowflake === userId);
@@ -183,7 +195,12 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
       joined?.joined_at ?? new Date().toISOString(),
     );
     if (extra) Object.assign(payload, extra);
-    bus.publish({ t: "THREAD_CREATE", guildId: thread.guild_snowflake, requiredIntents: Intents.Guilds, d: payload });
+    bus.publish({
+      t: "THREAD_CREATE",
+      guildId: thread.guild_snowflake,
+      requiredIntents: Intents.Guilds,
+      d: { ...payload, newly_created: true },
+    });
     if (thread.guild_snowflake) {
       recordAudit(ds, bus, {
         guildSnowflake: thread.guild_snowflake,

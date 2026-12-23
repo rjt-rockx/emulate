@@ -1,6 +1,6 @@
 import type { Store } from "@emulators/core";
 import { DiscordEventBus } from "./gateway/dispatcher.js";
-import type { GatewayServer } from "./gateway/server.js";
+import { GatewayServer } from "./gateway/server.js";
 
 /**
  * Per-store event bus shared between `register()` (which wires the REST routes) and `upgrade()`
@@ -9,7 +9,7 @@ import type { GatewayServer } from "./gateway/server.js";
  */
 export interface DiscordRuntime {
   bus: DiscordEventBus;
-  /** Created on the first WebSocket upgrade. */
+  /** Created on first use; see {@link getGateway}. */
   gateway?: GatewayServer;
 }
 
@@ -22,6 +22,11 @@ export function getDiscordRuntime(store: Store): DiscordRuntime {
     runtimes.set(store, rt);
   }
   return rt;
+}
+
+export function getGateway(store: Store, baseUrl: string): GatewayServer {
+  const runtime = getDiscordRuntime(store);
+  return (runtime.gateway ??= new GatewayServer(store, baseUrl, runtime.bus));
 }
 
 export async function clearDiscordRuntime(store: Store): Promise<void> {
