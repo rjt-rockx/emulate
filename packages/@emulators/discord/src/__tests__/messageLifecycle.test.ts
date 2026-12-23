@@ -69,6 +69,20 @@ describe("message lifecycle through interactions, webhooks and uploads", () => {
     expect(ds.messages.findOneBy("snowflake", original.id)?.content).toBe("answer");
   });
 
+  it.each([
+    ["POST", ""],
+    ["PATCH", "/messages/@original"],
+  ])("fills in a deferred reply with files and a poll (%s)", async (method, path) => {
+    const t = await trigger({ type: 2, commandName: "ping" });
+    await send("POST", `/interactions/${t.id}/${t.token}/callback`, { type: 5 });
+    const poll = { question: { text: "Lunch?" }, answers: [{ poll_media: { text: "Yes" } }] };
+    const res = await send(method, `/webhooks/${ids.app}/${t.token}${path}`, upload({ poll }));
+    expect(await json(res)).toMatchObject({
+      attachments: [{ filename: "a.txt" }],
+      poll: { answers: [{ answer_id: 1, poll_media: { text: "Yes" } }] },
+    });
+  });
+
   it.each([6, 7])("resolves @original to the component's message after a type %i callback", async (type) => {
     const message = botMessage();
     const t = await trigger({ type: 3, customId: "b", messageSnowflake: message.snowflake });

@@ -240,6 +240,8 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
           if (typeof body.content === "string") Object.assign(patch, { content: body.content }, mentionColumns(body));
           if (body.embeds !== undefined) patch.embeds = body.embeds;
           if (body.components !== undefined) patch.components = body.components;
+          if (uploaded.length > 0) patch.attachments = uploaded;
+          if (body.poll) patch.poll = normalizePoll(body.poll);
           ds.messages.update(existingOriginal.id, patch);
           const updated = ds.messages.findOneBy("snowflake", existingOriginalSnowflake)!;
           const payload = toAPIMessage(updated, ds);
