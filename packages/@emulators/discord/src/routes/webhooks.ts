@@ -23,13 +23,7 @@ import {
   CREATE_MESSAGE_SETTABLE_FLAGS,
 } from "../helpers.js";
 import { createMessage } from "../factories.js";
-import {
-  mentionInput,
-  messageEdit,
-  normalizePoll,
-  validateComponentsV2Edit,
-  validatePollRequest,
-} from "../messageBody.js";
+import { mentionInput, messageEdit, normalizePoll, validateComponentsV2, validatePollRequest } from "../messageBody.js";
 import { Intents } from "../gateway/intents.js";
 import { PermissionFlags } from "../permissions.js";
 import { getOriginalResponse, setOriginalResponse } from "../interactions/dispatch.js";
@@ -244,7 +238,7 @@ export function webhooksRoutes(ctx: DiscordRouteContext): void {
         if (existingOriginal && (existingOriginal.flags & MessageFlags.Loading) !== 0) {
           // Edit the loading placeholder in place (clear Loading flag, apply new content).
           const patch = messageEdit(existingOriginal, body, uploaded);
-          const v2Error = validateComponentsV2Edit(c, existingOriginal, patch);
+          const v2Error = validateComponentsV2(c, { ...existingOriginal, ...patch });
           if (v2Error) return v2Error;
           ds.messages.update(existingOriginal.id, patch);
           const updated = ds.messages.findOneBy("snowflake", existingOriginalSnowflake)!;

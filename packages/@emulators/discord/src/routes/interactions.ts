@@ -16,7 +16,7 @@ import {
   redactMessageContent,
 } from "../helpers.js";
 import type { DiscordInteraction, DiscordMessage } from "../entities.js";
-import { messageEdit, validateComponentsV2Edit, validatePollRequest } from "../messageBody.js";
+import { messageEdit, validateComponentsV2, validatePollRequest } from "../messageBody.js";
 import { ComponentType } from "../constants.js";
 import { Intents } from "../gateway/intents.js";
 import { buildInteraction, type TriggerInput } from "../interactions/trigger.js";
@@ -43,7 +43,7 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
     const pollError = data.poll ? validatePollRequest(c, data.poll) : null;
     if (pollError || response.type === 4) return pollError;
     const target = getDiscordStore(store).messages.findOneBy("snowflake", interaction.message_snowflake ?? "");
-    return target ? validateComponentsV2Edit(c, target, messageEdit(target, data, uploaded)) : null;
+    return target ? validateComponentsV2(c, { ...target, ...messageEdit(target, data, uploaded) }) : null;
   };
 
   // Respond to an interaction (used by Gateway bots after INTERACTION_CREATE).
@@ -200,7 +200,7 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
     const pollError = body.poll ? validatePollRequest(c, body.poll) : null;
     if (pollError) return pollError;
     const patch = messageEdit(message, body, uploaded);
-    const v2Error = validateComponentsV2Edit(c, message, patch);
+    const v2Error = validateComponentsV2(c, { ...message, ...patch });
     if (v2Error) return v2Error;
     ds.messages.update(message.id, patch);
     const updated = ds.messages.findOneBy("snowflake", message.snowflake)!;

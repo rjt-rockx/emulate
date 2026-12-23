@@ -17,9 +17,10 @@ import {
   AuditLogEvent,
   requirePermission,
   discordError,
+  MessageFlags,
 } from "../helpers.js";
 import { createMessage } from "../factories.js";
-import { mentionInput } from "../messageBody.js";
+import { mentionInput, validateComponentsV2 } from "../messageBody.js";
 import { Intents } from "../gateway/intents.js";
 import type { DiscordChannel } from "../entities.js";
 import { PermissionFlags } from "../permissions.js";
@@ -38,6 +39,10 @@ const VALID_THREAD_TYPES = new Set<number>([
   ChannelType.PublicThread,
   ChannelType.PrivateThread,
 ]);
+
+/** Flags a client may set on a forum post's message. */
+const FORUM_MESSAGE_SETTABLE_FLAGS =
+  MessageFlags.SuppressEmbeds | MessageFlags.SuppressNotifications | MessageFlags.IsComponentsV2;
 
 /** Build the current user's thread-member object as attached to a freshly created thread. */
 function selfThreadMember(threadSnowflake: string, userSnowflake: string, joinedAt: string): Record<string, unknown> {
@@ -227,6 +232,8 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
     const g = requireUser(c, store);
     if (g instanceof Response) return g;
     const { auth, ds } = g;
+    // Read before the lookups, so an edit or delete that lands meanwhile is not overwritten or missed.
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const parent = requireChannel(c, ds, parentChannelId);
     if (parent instanceof Response) return parent;
     const message = requireMessage(c, ds, parentChannelId, messageId);
@@ -239,7 +246,6 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
       // A message can only have a single thread created from it.
       return invalidFormBody(c, { message_id: "A thread has already been created for this message" });
     }
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     // T-1: Start Thread requires SEND_MESSAGES in the parent channel.
     const deniedStart = requirePermission(c, store, auth.user?.snowflake, PermissionFlags.SendMessages, {
       channelId: parentChannelId,
@@ -256,7 +262,19 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
     const threadType =
       parent.type === ChannelType.GuildAnnouncement ? ChannelType.AnnouncementThread : ChannelType.PublicThread;
     const thread = createThread(ds, parent, auth.user!.snowflake, body, { type: threadType, snowflake: messageId });
-    return finishThread(c, ds, thread, auth.user!.snowflake);
+    const response = finishThread(c, ds, thread, auth.user!.snowflake);
+    ds.messages.update(message.id, { flags: message.flags | MessageFlags.HasThread });
+    const payload = toAPIMessage(ds.messages.findOneBy("snowflake", messageId)!, ds);
+    bus.publish({
+      t: "MESSAGE_UPDATE",
+      guildId: message.guild_snowflake,
+      requiredIntents: message.guild_snowflake ? Intents.GuildMessages : Intents.DirectMessages,
+      d: payload,
+      redactedData: redactMessageContent(payload),
+      messageAuthorId: message.author_snowflake,
+      messageMentionIds: message.mention_snowflakes,
+    });
+    return response;
   };
 
   // Start Thread without Message (text 0 / announcement 5) and Start Thread in Forum/Media (15/16).
@@ -314,6 +332,14 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
       if (Array.isArray(body.applied_tags) && (body.applied_tags as unknown[]).length > 5) {
         return invalidFormBody(c, { applied_tags: "Must be 5 or fewer in length." });
       }
+      const messageInput = {
+        content: typeof msgParams.content === "string" ? msgParams.content : "",
+        embeds: Array.isArray(msgParams.embeds) ? (msgParams.embeds as unknown[]) : [],
+        flags: (typeof msgParams.flags === "number" ? msgParams.flags : 0) & FORUM_MESSAGE_SETTABLE_FLAGS,
+      };
+      const stickerSnowflakes = Array.isArray(msgParams.sticker_ids) ? (msgParams.sticker_ids as string[]) : [];
+      const v2Error = validateComponentsV2(c, { ...messageInput, sticker_snowflakes: stickerSnowflakes });
+      if (v2Error) return v2Error;
       // C-1: message_count excludes the initial message (0); total_message_sent counts it (1).
       const thread = createThread(ds, parent, auth.user!.snowflake, body, {
         type: ChannelType.PublicThread,
@@ -325,10 +351,9 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
         channelSnowflake: thread.snowflake,
         guildSnowflake: thread.guild_snowflake,
         authorSnowflake: auth.user!.snowflake,
-        content: typeof msgParams.content === "string" ? msgParams.content : "",
-        embeds: Array.isArray(msgParams.embeds) ? (msgParams.embeds as unknown[]) : [],
+        ...messageInput,
         components: Array.isArray(msgParams.components) ? (msgParams.components as unknown[]) : [],
-        stickerSnowflakes: Array.isArray(msgParams.sticker_ids) ? (msgParams.sticker_ids as string[]) : [],
+        stickerSnowflakes,
         attachments: uploaded,
         ...mentionInput(msgParams),
       });

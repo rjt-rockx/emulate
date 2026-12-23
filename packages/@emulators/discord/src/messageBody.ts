@@ -145,19 +145,18 @@ export function messageEdit(
   return patch;
 }
 
-/** Refuse an edit that leaves a Components V2 message with content, embeds or a poll (50035). */
-export function validateComponentsV2Edit(
+/** Refuse a Components V2 message that also has content, embeds, a poll or stickers (50035). */
+export function validateComponentsV2(
   c: Parameters<typeof invalidFormBody>[0],
-  message: DiscordMessage,
-  patch: Partial<DiscordMessage>,
+  message: Pick<DiscordMessage, "flags" | "content" | "embeds" | "poll" | "sticker_snowflakes">,
 ): Response | null {
-  const edited = { ...message, ...patch };
-  if ((edited.flags & MessageFlags.IsComponentsV2) === 0) return null;
+  if ((message.flags & MessageFlags.IsComponentsV2) === 0) return null;
   const offending: Record<string, string> = {};
-  if (edited.content) offending.content = "Cannot be used with IS_COMPONENTS_V2.";
-  if (Array.isArray(edited.embeds) && edited.embeds.length > 0)
+  if (message.content) offending.content = "Cannot be used with IS_COMPONENTS_V2.";
+  if (Array.isArray(message.embeds) && message.embeds.length > 0)
     offending.embeds = "Cannot be used with IS_COMPONENTS_V2.";
-  if (edited.poll) offending.poll = "Cannot be used with IS_COMPONENTS_V2.";
+  if (message.poll) offending.poll = "Cannot be used with IS_COMPONENTS_V2.";
+  if (message.sticker_snowflakes?.length) offending.sticker_ids = "Cannot be used with IS_COMPONENTS_V2.";
   return Object.keys(offending).length > 0 ? invalidFormBody(c, offending) : null;
 }
 

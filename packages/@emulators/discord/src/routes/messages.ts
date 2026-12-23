@@ -26,7 +26,7 @@ import {
   normalizePoll,
   messageEdit,
   parseMentions,
-  validateComponentsV2Edit,
+  validateComponentsV2,
   validateAllowedMentions,
   validatePollRequest,
   type AllowedMentions,
@@ -715,7 +715,7 @@ export function messagesRoutes(ctx: DiscordRouteContext): void {
     const patch = messageEdit(message, body, uploaded);
     if (patch.components)
       patch.components = Array.isArray(patch.components) ? sanitizeComponentIds(patch.components) : [];
-    const v2Error = validateComponentsV2Edit(c, message, patch);
+    const v2Error = validateComponentsV2(c, { ...message, ...patch });
     if (v2Error) return v2Error;
     // An edit may not strip a message of everything it shows, just as an empty one cannot be sent.
     if (!isEmptyMessage(message) && isEmptyMessage({ ...message, ...patch })) {

@@ -347,6 +347,26 @@ describe("message lifecycle through interactions, webhooks and uploads", () => {
     expect(message.redactedData).toMatchObject({ content: "" });
   });
 
+  it("keeps the flags of a forum post's message", async () => {
+    const forum = createChannel(ds, { name: "forum", type: 15, guildSnowflake: ids.guild });
+    const path = `/channels/${forum.snowflake}/threads`;
+    const message = { flags: (1 << 15) | 64, components: [{ type: 10, content: "hi" }] };
+    const post = await json<{ message: Message }>(await send("POST", path, { name: "p", message }));
+    expect(post.message.flags).toBe(1 << 15);
+    for (const extra of [{ content: "x" }, { sticker_ids: ["1"] }]) {
+      expect((await send("POST", path, { name: "p", message: { ...message, ...extra } })).status).toBe(400);
+    }
+  });
+
+  it("marks a message as having a thread once one is started from it", async () => {
+    const message = botMessage();
+    await send("POST", `/channels/${ids.general}/messages/${message.snowflake}/threads`, { name: "t" });
+    expect(events.find((event) => event.t === "MESSAGE_UPDATE")?.d).toMatchObject({
+      id: message.snowflake,
+      flags: 1 << 5,
+    });
+  });
+
   it("only edits and deletes webhook messages with the token that sent them, and announces both", async () => {
     const hook = await json<{ id: string; token: string }>(
       await send("POST", `/channels/${ids.general}/webhooks`, { name: "hook" }),
