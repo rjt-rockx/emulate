@@ -529,6 +529,42 @@ describe("threads.mdx — Archived thread enumeration", () => {
     const body = await json<{ threads: Array<{ id: string }> }>(res);
     expect(body.threads.some((t) => t.id === joined.id)).toBe(true);
   });
+
+  it("pages archived threads with before and limit, newest first", async () => {
+    const { app, store } = createDiscordTestApp();
+    const { ds, general } = ids(store);
+    const created: string[] = [];
+    for (let day = 1; day <= 3; day++) {
+      const { id } = await newThread(app, general.snowflake, 12);
+      const thread = ds.channels.findOneBy("snowflake", id)!;
+      ds.channels.update(thread.id, {
+        // Archived in the opposite order to creation, so the two cursors give different pages.
+        thread_metadata: {
+          ...thread.thread_metadata!,
+          archived: true,
+          archive_timestamp: `2026-01-0${4 - day}T00:00:00Z`,
+        },
+      });
+      created.push(id);
+    }
+    const page = async (path: string) => {
+      const res = await app.request(api(`/channels/${general.snowflake}${path}`), { headers: botHeaders() });
+      const body = await json<{ threads: Array<{ id: string }>; members: unknown[]; has_more: boolean }>(res);
+      return {
+        ids: body.threads?.map((t) => t.id),
+        members: body.members?.length,
+        more: body.has_more,
+        status: res.status,
+      };
+    };
+    const [a, b, c] = created;
+    const archived = "/threads/archived/private";
+    expect(await page(`${archived}?limit=2`)).toMatchObject({ ids: [a, b], members: 2, more: true });
+    expect(await page(`${archived}?before=2026-01-02T00:00:00.000Z`)).toMatchObject({ ids: [c], more: false });
+    expect(await page(`/users/@me${archived}?limit=2`)).toMatchObject({ ids: [c, b], more: true });
+    expect(await page(`/users/@me${archived}?before=${b}`)).toMatchObject({ ids: [a], more: false });
+    expect((await page(`${archived}?before=nope`)).status).toBe(400);
+  });
 });
 
 // List Active Guild Threads

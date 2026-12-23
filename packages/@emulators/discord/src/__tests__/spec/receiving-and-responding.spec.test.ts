@@ -12,6 +12,7 @@
 import { describe, it, expect } from "vitest";
 import { createDiscordTestApp, api, botHeaders, TEST_BASE_URL, json, seededIds } from "../helpers.js";
 import { getDiscordStore } from "../../store.js";
+import { seedFromConfig } from "../../seed.js";
 
 function ctx(store: ReturnType<typeof createDiscordTestApp>["store"]) {
   const s = seededIds(store);
@@ -48,6 +49,46 @@ function callback(
 }
 
 describe("receiving-and-responding.mdx — Interaction object & types", () => {
+  it("resolves a command by application and guild, preferring the guild's own", async () => {
+    const { app, store } = createDiscordTestApp();
+    const { ds, appId, channel } = ctx(store);
+    const guild = ds.channels.findOneBy("snowflake", channel)!.guild_snowflake!;
+    const register = async (path: string, type: number) => {
+      const res = await app.request(api(`/applications/${appId}${path}/commands`), {
+        method: "POST",
+        headers: botHeaders(),
+        body: JSON.stringify({ name: "scoped", type, ...(type === 1 ? { description: "d" } : {}) }),
+      });
+      return (await json<{ id: string }>(res)).id;
+    };
+    const invoke = async () =>
+      (await trigger(app, { type: 2, commandName: "scoped", channelSnowflake: channel })).interaction.data;
+
+    const global = await register("", 1);
+    const elsewhere = ds.commands.findOneBy("snowflake", global)!;
+    ds.commands.update(elsewhere.id, { application_snowflake: "1" });
+    expect(await invoke()).not.toMatchObject({ id: global });
+    ds.commands.update(elsewhere.id, { application_snowflake: appId });
+    expect(await invoke()).toMatchObject({ id: global, type: 1 });
+    const own = await register(`/guilds/${guild}`, 2);
+    expect(await invoke()).toMatchObject({ id: own, type: 2 });
+    const autocomplete = await trigger(app, { type: 4, commandName: "scoped", channelSnowflake: channel });
+    expect(autocomplete.interaction.data).toMatchObject({ id: global, type: 1 });
+  });
+
+  it("runs a command that exists only in another guild in that guild when no channel or guild is given", async () => {
+    const { app, store } = createDiscordTestApp();
+    seedFromConfig(store, "", {
+      guilds: [{ name: "Second", channels: [{ name: "lobby" }] }],
+      application_commands: [{ name: "local", type: 2, guild: "Second" }],
+    });
+    const { ds } = ctx(store);
+    const command = ds.commands.findOneBy("name", "local")!;
+    const { interaction } = await trigger(app, { type: 2, commandName: "local" });
+    expect(interaction.data).toMatchObject({ id: command.snowflake, type: 2 });
+    expect(interaction).toMatchObject({ guild_id: command.guild_snowflake, channel: { name: "lobby" } });
+  });
+
   it("APPLICATION_COMMAND (type 2) interaction carries id/application_id/type/token/version=1/data/locale", async () => {
     const { app, store } = createDiscordTestApp();
     const { channel } = ctx(store);

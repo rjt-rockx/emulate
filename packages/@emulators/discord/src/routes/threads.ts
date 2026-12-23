@@ -13,6 +13,7 @@ import {
   toAPIMessage,
   redactMessageContent,
   parseMessageBody,
+  parsePagination,
   recordAudit,
   AuditLogEvent,
   requirePermission,
@@ -536,45 +537,64 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
     return c.json(threadMemberPayload(ds, thread, member.user_snowflake, member.joined_at, withMember));
   });
 
-  // Archived threads (public/private) under a channel, newest-archived first.
-  const archivedList = (channelId: string, type: number, joinedOnlyUser?: string) => {
+  // Archived threads under a channel, newest first: paged by archive time, or by id for the joined-only list.
+  const archivedList = (
+    c: Parameters<Parameters<typeof app.get>[1]>[0],
+    channelId: string,
+    type: number,
+    userId: string | undefined,
+    joinedOnly = false,
+  ) => {
     const ds = getDiscordStore(store);
-    let threads = ds.channels
-      .findBy("parent_snowflake", channelId)
-      .filter((ch) => ch.type === type && ch.thread_metadata?.archived);
-    if (joinedOnlyUser) {
-      threads = threads.filter((t) =>
-        ds.threadMembers.findBy("thread_snowflake", t.snowflake).some((m) => m.user_snowflake === joinedOnlyUser),
-      );
+    const page = parsePagination(c, { defaultLimit: 50, maxLimit: 100 });
+    const position = (t: DiscordChannel) =>
+      joinedOnly ? BigInt(t.snowflake) : Date.parse(t.thread_metadata!.archive_timestamp);
+    let before: bigint | number | undefined;
+    if (page.before !== undefined) {
+      const timestamp = Date.parse(page.before);
+      if (joinedOnly ? !/^\d+$/.test(page.before) : Number.isNaN(timestamp)) {
+        return invalidFormBody(c, { before: joinedOnly ? "Value is not snowflake." : "Invalid ISO8601 timestamp." });
+      }
+      before = joinedOnly ? BigInt(page.before) : timestamp;
     }
-    threads.sort((a, b) => (a.thread_metadata!.archive_timestamp < b.thread_metadata!.archive_timestamp ? 1 : -1));
-    const members = threads.flatMap((t) =>
-      ds.threadMembers
-        .findBy("thread_snowflake", t.snowflake)
-        .map((m) => ({ id: t.snowflake, user_id: m.user_snowflake, join_timestamp: m.joined_at, flags: 0 })),
-    );
-    return { threads: threads.map((t) => toAPIChannel(t, ds)), members, has_more: false };
+    const membership = (t: DiscordChannel) =>
+      ds.threadMembers.findBy("thread_snowflake", t.snowflake).find((m) => m.user_snowflake === userId);
+    const matching = ds.channels
+      .findBy("parent_snowflake", channelId)
+      .filter((ch) => ch.type === type && ch.thread_metadata?.archived)
+      .filter((t) => (!joinedOnly || membership(t)) && (before === undefined || position(t) < before))
+      .sort((a, b) => (position(a) < position(b) ? 1 : -1));
+    const threads = matching.slice(0, page.limit);
+    const members = threads.flatMap((t) => {
+      const m = membership(t);
+      return m ? [{ id: t.snowflake, user_id: m.user_snowflake, join_timestamp: m.joined_at, flags: 0 }] : [];
+    });
+    return c.json({
+      threads: threads.map((t) => toAPIChannel(t, ds)),
+      members,
+      has_more: matching.length > threads.length,
+    });
   };
 
   app.get("/api/v:version/channels/:channelId/threads/archived/public", (c) => {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
-    const { ds } = g;
+    const { auth, ds } = g;
     const channelId = c.req.param("channelId");
     const parent = ds.channels.findOneBy("snowflake", channelId);
     if (!parent) return notFound(c);
     // C-2: GUILD_ANNOUNCEMENT (5) returns ANNOUNCEMENT_THREAD (10); text returns PUBLIC_THREAD (11).
     const publicThreadType =
       parent.type === ChannelType.GuildAnnouncement ? ChannelType.AnnouncementThread : ChannelType.PublicThread;
-    return c.json(archivedList(channelId, publicThreadType));
+    return archivedList(c, channelId, publicThreadType, auth.user?.snowflake);
   });
 
   app.get("/api/v:version/channels/:channelId/threads/archived/private", (c) => {
     const g = requireBot(c, store);
     if (g instanceof Response) return g;
-    const { ds } = g;
+    const { auth, ds } = g;
     if (!ds.channels.findOneBy("snowflake", c.req.param("channelId"))) return notFound(c);
-    return c.json(archivedList(c.req.param("channelId"), 12));
+    return archivedList(c, c.req.param("channelId"), ChannelType.PrivateThread, auth.user?.snowflake);
   });
 
   app.get("/api/v:version/channels/:channelId/users/@me/threads/archived/private", (c) => {
@@ -582,6 +602,6 @@ export function threadsRoutes(ctx: DiscordRouteContext): void {
     if (g instanceof Response) return g;
     const { auth, ds } = g;
     if (!ds.channels.findOneBy("snowflake", c.req.param("channelId"))) return notFound(c);
-    return c.json(archivedList(c.req.param("channelId"), 12, auth.user!.snowflake));
+    return archivedList(c, c.req.param("channelId"), ChannelType.PrivateThread, auth.user!.snowflake, true);
   });
 }

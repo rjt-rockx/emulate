@@ -111,9 +111,20 @@ export function buildInteraction(ds: DiscordStore, input: TriggerInput): BuiltIn
     : ds.applications.all()[0];
   if (!application) return null;
 
-  const channel = input.channelSnowflake
-    ? ds.channels.findOneBy("snowflake", input.channelSnowflake)
-    : ds.channels.all().find((c) => c.type === 0);
+  const named = ds.commands
+    .findBy("application_snowflake", application.snowflake)
+    .filter((cmd) => cmd.name === input.commandName)
+    // Only slash commands have options to autocomplete.
+    .filter((cmd) => input.type !== InteractionType.ApplicationCommandAutocomplete || cmd.type === 1);
+
+  const textChannels = ds.channels.all().filter((c) => c.type === 0);
+  let channel = input.channelSnowflake ? ds.channels.findOneBy("snowflake", input.channelSnowflake) : textChannels[0];
+  // With no channel or guild given, a command that exists only in some guilds runs in one of them.
+  if (!input.channelSnowflake && input.guildSnowflake === undefined) {
+    const runsIn = (guild: string | null) =>
+      named.some((cmd) => cmd.guild_snowflake === null || cmd.guild_snowflake === guild);
+    channel = textChannels.find((c) => runsIn(c.guild_snowflake)) ?? channel;
+  }
   const guildSnowflake = input.guildSnowflake ?? channel?.guild_snowflake ?? null;
   const guild = guildSnowflake ? ds.guilds.findOneBy("snowflake", guildSnowflake) : null;
   const user =
@@ -130,7 +141,9 @@ export function buildInteraction(ds: DiscordStore, input: TriggerInput): BuiltIn
     input.type === InteractionType.ApplicationCommand ||
     input.type === InteractionType.ApplicationCommandAutocomplete
   ) {
-    const command = input.commandName ? ds.commands.all().find((cmd) => cmd.name === input.commandName) : undefined;
+    const command =
+      named.find((cmd) => cmd.guild_snowflake !== null && cmd.guild_snowflake === guildSnowflake) ??
+      named.find((cmd) => cmd.guild_snowflake === null);
     const commandType = command?.type ?? 1;
     data = {
       id: command?.snowflake ?? snowflake(),
