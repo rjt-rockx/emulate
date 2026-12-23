@@ -16,7 +16,7 @@ import {
   redactMessageContent,
 } from "../helpers.js";
 import type { DiscordMessage } from "../entities.js";
-import { mentionColumns, normalizePoll } from "../messageBody.js";
+import { mentionColumns, normalizePoll, validatePollRequest } from "../messageBody.js";
 import { ComponentType } from "../constants.js";
 import { Intents } from "../gateway/intents.js";
 import { buildInteraction, type TriggerInput } from "../interactions/trigger.js";
@@ -68,6 +68,11 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
           },
         });
       }
+    }
+
+    if (callbackType === 4 && response.data?.poll) {
+      const pollError = validatePollRequest(c, response.data.poll);
+      if (pollError) return pollError;
     }
 
     // Validate autocomplete result (type 8): choices max 25.
@@ -195,7 +200,11 @@ export function interactionsRoutes(ctx: DiscordRouteContext): void {
     const attachments = attachmentsAfterEdit(message.attachments, body, uploaded);
     if (attachments) patch.attachments = attachments;
     // A poll can be added only while filling in a deferred response.
-    if (body.poll && message.flags & MessageFlags.Loading) patch.poll = normalizePoll(body.poll);
+    if (body.poll && message.flags & MessageFlags.Loading) {
+      const pollError = validatePollRequest(c, body.poll);
+      if (pollError) return pollError;
+      patch.poll = normalizePoll(body.poll);
+    }
     ds.messages.update(message.id, patch);
     const updated = ds.messages.findOneBy("snowflake", message.snowflake)!;
     const payload = toAPIMessage(updated, ds);

@@ -83,6 +83,15 @@ describe("message lifecycle through interactions, webhooks and uploads", () => {
     });
   });
 
+  it("refuses an invalid poll on a reply and on a deferred reply", async () => {
+    const poll = { question: { text: "Lunch?" }, answers: "invalid" };
+    const t = await trigger({ type: 2, commandName: "ping" });
+    const callback = `/interactions/${t.id}/${t.token}/callback`;
+    expect((await send("POST", callback, { type: 4, data: { poll } })).status).toBe(400);
+    await send("POST", callback, { type: 5 });
+    expect((await send("PATCH", `/webhooks/${ids.app}/${t.token}/messages/@original`, { poll })).status).toBe(400);
+  });
+
   it.each([6, 7])("resolves @original to the component's message after a type %i callback", async (type) => {
     const message = botMessage();
     const t = await trigger({ type: 3, customId: "b", messageSnowflake: message.snowflake });
